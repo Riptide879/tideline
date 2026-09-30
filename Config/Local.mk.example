@@ -1,0 +1,9 @@
+# Copy to Config/Local.mk and set your own code signing identity. That file is
+# gitignored, so your identity stays on your machine.
+#
+# List the identities you have with:
+#     security find-identity -v -p codesigning
+#
+# The Glimpse README ("Why signing matters here") shows how to create a
+# self-signed one; SuperApp can share it with Glimpse and EdgeSlide.
+SIGN_ID := Glimpse Local Signing

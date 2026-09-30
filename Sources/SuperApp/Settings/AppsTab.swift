@@ -1,0 +1,349 @@
+import AppKit
+import SuperAppCore
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct AppsTab: View {
+    @EnvironmentObject private var apps: AppsModule
+    @EnvironmentObject private var store: ManifestStore
+    @State private var sourceText = AppsSettings.shared.manifestSourceText
+    @State private var autoInstall = AppsSettings.shared.autoInstall
+    @State private var interval = AppsSettings.shared.syncIntervalHours ?? 0
+    @State private var showIssues = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            sourceBox
+            Divider()
+            List {
+                Section("Apps") {
+                    ForEach(apps.appRows) { AppRowView(row: $0) }
+                }
+                if !apps.browserRows.isEmpty {
+                    Section("Browsers") {
+                        ForEach(apps.browserRows) { AppRowView(row: $0) }
+                    }
+                }
+            }
+            .listStyle(.inset(alternatesRowBackgrounds: true))
+            Divider()
+            footer
+        }
+        .onAppear { apps.refreshInventory() }
+        .overlay(alignment: .top) { DisabledBanner(module: .apps) }
+    }
+
+    private var sourceBox: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Manifest").font(.headline)
+                TextField("https://raw.githubusercontent.com/you/superapp/main/manifest.yaml", text: $sourceText)
+                    .textFieldStyle(.roundedBorder)
+                    .font(.callout.monospaced())
+                    .onSubmit(applySource)
+                Button("Apply", action: applySource)
+                    .disabled(sourceText == AppsSettings.shared.manifestSourceText)
+                Menu {
+                    Button("Use a Local File…", action: chooseFile)
+                    Button("Use the Default GitHub Source") {
+                        sourceText = AppsSettings.defaultSource
+                        applySource()
+                    }
+                    Divider()
+                    Button(editLabel, action: openForEditing)
+                        .disabled(AppsSettings.shared.manifestSource == nil)
+                } label: { Image(systemName: "ellipsis.circle") }
+                    .menuStyle(.borderlessButton).fixedSize()
+            }
+
+            HStack(spacing: 12) {
+                if store.isSyncing { ProgressView().controlSize(.small) }
+                Text(store.origin.label).font(.caption).foregroundStyle(.secondary)
+                if let error = store.lastError {
+                    Text(error).font(.caption).foregroundStyle(.red).lineLimit(2)
+                        .textSelection(.enabled)
+                }
+                Spacer()
+                if !store.issues.isEmpty {
+                    Button("\(store.issues.count) manifest issue\(store.issues.count == 1 ? "" : "s")") {
+                        showIssues.toggle()
+                    }
+                    .buttonStyle(.link)
+                    .popover(isPresented: $showIssues) { issuesList }
+                }
+                Button("Sync Now") { Task { await apps.sync() } }
+                    .disabled(store.isSyncing)
+            }
+
+            HStack(spacing: 16) {
+                Toggle("Install missing apps automatically", isOn: $autoInstall)
+                    .onChange(of: autoInstall) { _, value in
+                        AppsSettings.shared.autoInstall = value
+                        apps.refreshInventory()
+                        if value { Task { await apps.sync() } }
+                    }
+                    .help("Only entries with auto_install on and a team_id pinned. Installer packages still ask first.")
+                Picker("Check every", selection: $interval) {
+                    Text("Manifest default (\(formatHours(store.manifest?.settings.syncIntervalHours ?? AppsSettings.defaultSyncHours)))")
+                        .tag(0.0)
+                    ForEach([1.0, 3, 6, 12, 24], id: \.self) { Text(formatHours($0)).tag($0) }
+                }
+                .fixedSize()
+                .onChange(of: interval) { _, value in
+                    AppsSettings.shared.syncIntervalHours = value == 0 ? nil : value
+                }
+            }
+            .font(.callout)
+
+            GitHubAccessRow()
+        }
+        .padding(12)
+    }
+
+    private var issuesList: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(Array(store.issues.enumerated()), id: \.offset) { _, issue in
+                    HStack(alignment: .firstTextBaseline) {
+                        Image(systemName: issue.severity == .error ? "xmark.octagon.fill" : "exclamationmark.triangle.fill")
+                            .foregroundStyle(issue.severity == .error ? .red : .orange)
+                        VStack(alignment: .leading) {
+                            Text(issue.path).font(.caption.monospaced()).foregroundStyle(.secondary)
+                            Text(issue.message).font(.callout)
+                        }
+                    }
+                }
+            }
+            .padding()
+            .textSelection(.enabled)
+        }
+        .frame(width: 460, height: 260)
+    }
+
+    private var footer: some View {
+        let summary = apps.summary
+        return HStack {
+            Text("\(summary.installed) of \(summary.total) apps installed")
+                .foregroundStyle(.secondary)
+            Spacer()
+            Button("Show Install Log") {
+                if FileManager.default.fileExists(atPath: Paths.installLog.path) {
+                    NSWorkspace.shared.activateFileViewerSelecting([Paths.installLog])
+                } else {
+                    NSSound.beep()
+                }
+            }
+            Button("Install All Missing") { apps.installAllMissing() }
+                .disabled(!apps.rows.contains { if case .missing = $0.state { return true }; return false })
+        }
+        .controlSize(.small)
+        .padding(10)
+    }
+
+    private var editLabel: String {
+        guard let source = AppsSettings.shared.manifestSource else { return "Edit Manifest" }
+        return source.isFileURL ? "Open Manifest File" : "Edit Manifest on GitHub"
+    }
+
+    private func applySource() {
+        guard ManifestLocation.parse(sourceText) != nil else {
+            NSSound.beep()
+            return
+        }
+        AppsSettings.shared.manifestSourceText = sourceText
+        apps.sourceChanged()
+    }
+
+    private func chooseFile() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [UTType(filenameExtension: "yaml"), UTType(filenameExtension: "yml")].compactMap { $0 }
+        panel.message = "Choose a manifest.yaml, for example your local clone of the repository."
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        sourceText = url.path
+        applySource()
+    }
+
+    private func openForEditing() {
+        guard let source = AppsSettings.shared.manifestSource else { return }
+        if source.isFileURL {
+            NSWorkspace.shared.open(source)
+        } else {
+            NSWorkspace.shared.open(ManifestLocation.githubEditURL(for: source) ?? source)
+        }
+    }
+
+    private func formatHours(_ hours: Double) -> String {
+        hours == 1 ? "hour" : hours == hours.rounded() ? "\(Int(hours)) hours" : "\(hours) hours"
+    }
+}
+
+private struct AppRowView: View {
+    let row: AppsModule.Row
+    @EnvironmentObject private var apps: AppsModule
+
+    var body: some View {
+        HStack(spacing: 12) {
+            icon
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text(row.entry.name).font(.body.weight(.medium))
+                    if !row.entry.autoInstall { Badge("Optional", color: .gray) }
+                    if row.entry.teamID == nil { Badge("No team pin", color: .orange) }
+                }
+                if let summary = row.entry.summary {
+                    Text(summary).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Text(row.entry.sources.map(\.description).joined(separator: " → "))
+                    .font(.caption2).foregroundStyle(.tertiary).lineLimit(1)
+            }
+            Spacer()
+            AppStateLabel(state: row.state)
+                .frame(maxWidth: 260, alignment: .trailing)
+            action
+        }
+        .padding(.vertical, 3)
+        .contextMenu {
+            if let homepage = row.entry.homepage, let url = URL(string: homepage) {
+                Button("Open Homepage") { NSWorkspace.shared.open(url) }
+            }
+            if let path = installedPath {
+                Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) }
+            }
+        }
+    }
+
+    private var installedPath: String? {
+        switch row.state {
+        case let .installed(_, path), let .outdated(_, _, path): return path
+        default: return nil
+        }
+    }
+
+    @ViewBuilder private var icon: some View {
+        if let path = installedPath {
+            Image(nsImage: NSWorkspace.shared.icon(forFile: path)).resizable().frame(width: 32, height: 32)
+        } else {
+            Image(systemName: "app.dashed").font(.system(size: 26)).foregroundStyle(.tertiary)
+                .frame(width: 32, height: 32)
+        }
+    }
+
+    @ViewBuilder private var action: some View {
+        switch row.state {
+        case .missing, .optional, .needsApproval:
+            Button("Install") { apps.install(row) }
+        case .failed:
+            Button("Retry") { apps.install(row) }
+        case .outdated:
+            Button("Update") { apps.install(row) }
+        case .needsTerminal:
+            Button("Open Terminal") { apps.openTerminal(for: row) }
+        case .installed(_, let path):
+            Button("Open") { NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: path), configuration: .init(), completionHandler: nil) }
+                .buttonStyle(.borderless)
+        case .queued, .installing:
+            ProgressView().controlSize(.small)
+        }
+    }
+}
+
+struct AppStateLabel: View {
+    let state: AppsModule.State
+
+    var body: some View {
+        let (text, color): (String, Color) = {
+            switch state {
+            case let .installed(version, _): return (version.map { "Installed \($0)" } ?? "Installed", .green)
+            case let .outdated(version, required, _): return ("\(version ?? "?") is older than \(required)", .orange)
+            case let .missing(blocker): return (blocker.map { "Missing: \($0)" } ?? "Missing; installing soon", .orange)
+            case .optional: return ("Not installed", .secondary)
+            case .queued: return ("Queued", .blue)
+            case let .installing(phase): return (phase, .blue)
+            case let .needsApproval(reason): return (reason, .orange)
+            case let .needsTerminal(command): return ("Needs Terminal: \(command)", .orange)
+            case let .failed(message): return (message, .red)
+            }
+        }()
+        Text(text)
+            .font(.caption)
+            .foregroundStyle(color)
+            .lineLimit(3)
+            .multilineTextAlignment(.trailing)
+            .help(text)
+            .textSelection(.enabled)
+    }
+}
+
+/// Which GitHub credential a private manifest is read with, and a place to
+/// save a token for Macs without the GitHub CLI.
+private struct GitHubAccessRow: View {
+    @EnvironmentObject private var apps: AppsModule
+    @State private var status = "Checking GitHub access…"
+    @State private var hasSavedToken = GitHubAuth.savedToken() != nil
+    @State private var useCLI = GitHubAuth.useGitHubCLI
+    @State private var editing = false
+    @State private var tokenText = ""
+    @State private var error: String?
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "key").foregroundStyle(.secondary)
+            Text(status).font(.caption).foregroundStyle(.secondary)
+            if let error { Text(error).font(.caption).foregroundStyle(.red) }
+            Spacer()
+            Toggle("Use the gh login", isOn: $useCLI)
+                .toggleStyle(.checkbox)
+                .help("Read the token `gh auth login` stored, when no token is saved here")
+                .onChange(of: useCLI) { _, value in
+                    GitHubAuth.useGitHubCLI = value
+                    changed()
+                }
+            if editing {
+                SecureField("github_pat_…", text: $tokenText)
+                    .textFieldStyle(.roundedBorder)
+                    .frame(width: 200)
+                    .onSubmit(save)
+                Button("Save", action: save).disabled(tokenText.isEmpty)
+                Button("Cancel") { editing = false; tokenText = "" }
+            } else {
+                Button(hasSavedToken ? "Replace Token…" : "Add Token…") { editing = true }
+                if hasSavedToken {
+                    Button("Remove") {
+                        GitHubAuth.deleteToken()
+                        changed()
+                    }
+                }
+            }
+        }
+        .controlSize(.small)
+        .task { await refresh() }
+    }
+
+    private func save() {
+        do {
+            try GitHubAuth.save(tokenText)
+            tokenText = ""
+            editing = false
+            error = nil
+            changed()
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    private func changed() {
+        hasSavedToken = GitHubAuth.savedToken() != nil
+        Task {
+            await refresh()
+            await apps.sync()
+        }
+    }
+
+    private func refresh() async {
+        if let (_, origin) = await GitHubAuth.token() {
+            status = "GitHub: reading with \(origin.label)"
+        } else {
+            status = "GitHub: not signed in (fine for a public repository)"
+        }
+    }
+}

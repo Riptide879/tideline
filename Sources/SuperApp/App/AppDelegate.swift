@@ -1,0 +1,158 @@
+import AppKit
+import Combine
+
+/// Owns the four modules and the menu-bar item, and routes `superapp://` links.
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    let capture = CaptureModule()
+    let gestures = GesturesModule()
+    let browsers = BrowsersModule()
+    let apps = AppsModule()
+    let settings = AppSettings.shared
+    let router = SettingsRouter()
+
+    private var statusMenu: StatusMenu?
+    private var settingsWindow: SettingsWindowController?
+    private var cancellables: Set<AnyCancellable> = []
+    private static let onboardedKey = "app.onboarded"
+
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        // Registered before launch finishes, so a launcher that starts
+        // SuperApp still has its link delivered.
+        NSAppleEventManager.shared().setEventHandler(
+            self, andSelector: #selector(handleURLEvent(_:reply:)),
+            forEventClass: AEEventClass(kInternetEventClass), andEventID: AEEventID(kAEGetURL)
+        )
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        guard !terminateIfAlreadyRunning() else { return }
+
+        // A menu-bar agent holds no windows most of the time, which makes it a
+        // candidate for automatic termination. Opt out, or macOS reaps the
+        // process and the hotkey silently stops working.
+        ProcessInfo.processInfo.disableAutomaticTermination("SuperApp is a background agent")
+        ProcessInfo.processInfo.disableSuddenTermination()
+
+        LegacyImport.importSettingsIfNeeded()
+        statusMenu = StatusMenu(delegate: self)
+        wireModules()
+
+        // Glimpse and EdgeSlide would fight the capture hotkey and the trackpad
+        // reader, so settle that before either module starts.
+        let quitting = LegacyImport.offerToQuitStandaloneApps()
+        Task {
+            if quitting { await waitForStandaloneAppsToQuit() }
+            applyModules()
+            if !UserDefaults.standard.bool(forKey: Self.onboardedKey) {
+                UserDefaults.standard.set(true, forKey: Self.onboardedKey)
+                showSettings(tab: .general)
+            }
+        }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        gestures.stop()
+    }
+
+    /// Closing the settings window or the last editor must leave the agent running.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool { true }
+
+    // MARK: Modules
+
+    private func wireModules() {
+        capture.onAutoSaved = { [weak self] in
+            self?.statusMenu?.flash(NSImage(systemSymbolName: "checkmark.circle.fill", accessibilityDescription: "Saved"))
+        }
+        browsers.onSwitched = { [weak self] item, outcome in
+            guard let self, outcome == .confirmed || outcome == .alreadyDefault else { return }
+            self.statusMenu?.flash(self.browsers.icon(for: item, size: 18), template: false)
+        }
+        apps.onManifestChanged = { [weak self] manifest, base in
+            self?.browsers.update(manifest: manifest, source: base)
+        }
+        apps.$rows
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.statusMenu?.updateBadge() }
+            .store(in: &cancellables)
+
+        NotificationCenter.default.addObserver(forName: AppSettings.didChangeModules, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.applyModules() }
+        }
+    }
+
+    func applyModules() {
+        settings.isEnabled(.capture) ? capture.start() : capture.stop()
+        settings.isEnabled(.gestures) ? gestures.start() : gestures.stop()
+
+        // The manifest feeds both App Manager and Default Browser's list, so it
+        // keeps syncing while either is on.
+        apps.managesApps = settings.isEnabled(.apps)
+        if settings.isEnabled(.apps) || settings.isEnabled(.browsers) {
+            apps.start()
+        } else {
+            apps.stop()
+        }
+        if settings.isEnabled(.browsers) { browsers.refresh() }
+        statusMenu?.updateBadge()
+    }
+
+    private func waitForStandaloneAppsToQuit() async {
+        for _ in 0..<20 where !LegacyImport.runningStandaloneApps.isEmpty {
+            try? await Task.sleep(nanoseconds: 150_000_000)
+        }
+    }
+
+    private func terminateIfAlreadyRunning() -> Bool {
+        let id = Bundle.main.bundleIdentifier ?? ""
+        let others = NSRunningApplication.runningApplications(withBundleIdentifier: id).filter { $0 != .current }
+        guard !others.isEmpty else { return false }
+        others.first?.activate()
+        NSApp.terminate(nil)
+        return true
+    }
+
+    // MARK: Links
+
+    /// `superapp://browser/<bundle id>` switches the default browser (what the
+    /// launchers open); `capture`, `sync` and `settings` do what they say.
+    /// Installing is deliberately not reachable from a link: a web page can
+    /// open one.
+    @objc private func handleURLEvent(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
+        guard let text = event.paramDescriptor(forKeyword: keyDirectObject)?.stringValue,
+              let url = URL(string: text), url.scheme?.lowercased() == "superapp" else { return }
+        let target = url.pathComponents.filter { $0 != "/" }.first
+
+        switch url.host?.lowercased() {
+        case "browser":
+            guard let target, settings.isEnabled(.browsers) else { return NSSound.beep() }
+            browsers.handle(identifier: target)
+        case "capture":
+            guard settings.isEnabled(.capture) else { return NSSound.beep() }
+            capture.beginCapture()
+        case "sync":
+            Task { await apps.sync() }
+        case "settings":
+            showSettings(tab: target.flatMap(SettingsRouter.Tab.init(rawValue:)) ?? .general)
+        default:
+            Log.app.error("Unhandled link \(text, privacy: .public)")
+        }
+    }
+
+    // MARK: Settings
+
+    func showSettings(tab: SettingsRouter.Tab? = nil) {
+        if let tab { router.tab = tab }
+        if settingsWindow == nil { settingsWindow = SettingsWindowController(delegate: self) }
+        NSApp.activate(ignoringOtherApps: true)
+        settingsWindow?.showWindow(nil)
+        settingsWindow?.window?.makeKeyAndOrderFront(nil)
+    }
+
+    /// The hotkey changed in Settings.
+    func captureShortcutChanged() {
+        capture.registerHotKey()
+    }
+}

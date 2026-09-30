@@ -1,0 +1,180 @@
+# SuperApp manifest: the apps and browsers every Mac of mine should have.
+#
+# SuperApp reads this file from GitHub (Settings > Apps > Manifest source), keeps
+# a cached copy for offline launches, and re-reads it on a schedule. Anything
+# listed under `apps:` that is missing gets installed. Browsers listed under
+# `browsers:` show up in the Default Browser menu, with the icon given here.
+#
+# ---------------------------------------------------------------------------
+# Entry keys (apps and browsers)
+#
+#   name                 Display name. Required.
+#   id                   Stable identifier; defaults to the name in lower-case-with-dashes.
+#   bundle_id            How SuperApp tells whether the app is installed. One value or a list.
+#   path                 Extra places to look (absolute, or starting with ~/).
+#   team_id              Apple Developer Team ID the app must be signed by.
+#                        Find it with: codesign -dv /Applications/X.app 2>&1 | grep Team
+#                        Required for unattended installs.
+#   description          Shown in the Apps list.
+#   homepage             Linked from the Apps list.
+#   auto_install         Install when missing without asking. Default: true for apps,
+#                        false for browsers.
+#   open_after_install   Launch it once installed (useful for menu-bar apps).
+#   min_version          Report it as outdated below this version.
+#   app                  Which .app to take when an archive holds several.
+#   allow_unnotarized    Accept an app Gatekeeper rejects. Leave this off.
+#
+# Install sources, tried in the order written, until one works:
+#
+#   github: owner/repo   Newest GitHub release. Optional `asset:` glob picks the file,
+#                        e.g. "Thaw_*.zip"; optional `tag:` pins a release.
+#   url: https://...     A fixed download. Optional `sha256:` pins its contents.
+#   brew: cask-name      `brew install --cask`, when Homebrew is installed.
+#
+# Write them straight on the entry, or as a `sources:` list when one kind appears
+# twice:
+#
+#   sources:
+#     - github: owner/repo
+#       asset: "*.dmg"
+#     - brew: some-cask
+#
+# .dmg, .zip, .tar.gz and .pkg downloads all work. A .pkg needs an administrator
+# password, so it always waits for you to click Install, even when auto_install
+# is on.
+#
+# Browser-only keys:
+#
+#   icon      An .icns, .png or .jpg path relative to this file (put it in icons/),
+#             or an https URL. Used in the menu and for the launcher app. An icon
+#             dropped onto the browser in Settings > Browsers overrides it.
+#   launcher  Build a "Set <name> Default.app" launcher for it. Default: true.
+# ---------------------------------------------------------------------------
+
+version: 1
+
+settings:
+  sync_interval_hours: 6
+
+apps:
+  - name: Thaw
+    description: Menu bar manager for hiding and rearranging menu bar items
+    homepage: https://github.com/thaw-app/Thaw
+    bundle_id: com.stonerl.Thaw
+    team_id: 456BPWQ6U5
+    github: thaw-app/Thaw
+    asset: "Thaw_*.zip"
+    brew: thaw
+    open_after_install: true
+
+  - name: Itsycal
+    description: Tiny menu bar calendar
+    homepage: https://www.mowglii.com/itsycal/
+    bundle_id: com.mowglii.ItsycalApp
+    team_id: HFT3T55WND
+    url: https://itsycal.s3.amazonaws.com/Itsycal.zip
+    brew: itsycal
+    open_after_install: true
+
+  - name: NetBird
+    description: WireGuard-based mesh VPN client (installs the daemon, so it asks for a password)
+    homepage: https://github.com/netbirdio/netbird
+    bundle_id: io.netbird.client
+    team_id: TA739QLA7A
+    github: netbirdio/netbird
+    asset: "netbird_*_darwin.pkg"
+
+  - name: Rectangle
+    description: Window snapping with keyboard shortcuts
+    homepage: https://github.com/rxhanson/Rectangle
+    bundle_id: com.knollsoft.Rectangle
+    team_id: XSYZ3E4B7D
+    github: rxhanson/Rectangle
+    asset: "Rectangle*.dmg"
+    brew: rectangle
+    open_after_install: true
+
+  - name: Ghostty
+    description: GPU-accelerated terminal
+    homepage: https://ghostty.org
+    bundle_id: com.mitchellh.ghostty
+    team_id: 24VZTF6M5V
+    brew: ghostty
+
+  # Listed for the Apps view, but not installed on their own.
+  - name: UTM
+    description: Virtual machines for macOS
+    homepage: https://github.com/utmapp/UTM
+    bundle_id: com.utmapp.UTM
+    team_id: WDNLXAD4W8
+    github: utmapp/UTM
+    asset: "UTM.dmg"
+    auto_install: false
+
+  - name: RustDesk
+    description: Open-source remote desktop
+    homepage: https://github.com/rustdesk/rustdesk
+    bundle_id: com.carriez.rustdesk
+    team_id: HZF9JMC8YN
+    github: rustdesk/rustdesk
+    asset: "rustdesk-*-aarch64.dmg"
+    auto_install: false
+
+  - name: VLC
+    description: Media player
+    homepage: https://www.videolan.org/vlc/
+    bundle_id: org.videolan.vlc
+    team_id: 75GAHG3SZQ
+    brew: vlc
+    auto_install: false
+
+browsers:
+  - name: Safari
+    bundle_id: com.apple.Safari
+    icon: icons/safari.icns
+
+  - name: Chrome
+    bundle_id: com.google.Chrome
+    team_id: EQHXZ8M8AV
+    icon: icons/chrome.icns
+    brew: google-chrome
+
+  - name: Firefox
+    bundle_id: org.mozilla.firefox
+    icon: icons/firefox.icns
+    brew: firefox
+
+  - name: Brave
+    bundle_id: com.brave.Browser
+    brew: brave-browser
+
+  - name: Opera
+    bundle_id: com.operasoftware.Opera
+    brew: opera
+
+  - name: DuckDuckGo
+    # The App Store build reuses the iOS identifier.
+    bundle_id: [com.duckduckgo.macos.browser, com.duckduckgo.mobile.ios]
+    brew: duckduckgo
+
+  - name: Arc
+    bundle_id: company.thebrowser.Browser
+    brew: arc
+
+  - name: Dia
+    bundle_id: company.thebrowser.dia
+    brew: thebrowsercompany-dia
+
+  - name: Comet
+    description: Perplexity's AI browser
+    bundle_id: ai.perplexity.comet
+    brew: comet
+
+  - name: ChatGPT Atlas
+    description: OpenAI's AI browser
+    bundle_id: com.openai.atlas
+    brew: chatgpt-atlas
+
+  - name: Zen
+    bundle_id: app.zen-browser.zen
+    brew: zen

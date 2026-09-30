@@ -1,0 +1,211 @@
+import AppKit
+
+/// The menu-bar item. The menu is rebuilt each time it opens, so the default
+/// browser, app status and gesture bindings are always current.
+@MainActor
+final class StatusMenu: NSObject, NSMenuDelegate {
+    private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+    private let menu = NSMenu()
+    private unowned let delegate: AppDelegate
+    private var flashing = false
+
+    init(delegate: AppDelegate) {
+        self.delegate = delegate
+        super.init()
+        menu.delegate = self
+        statusItem.menu = menu
+        setIcon()
+    }
+
+    private func setIcon() {
+        guard let button = statusItem.button else { return }
+        button.image = NSImage(systemSymbolName: "square.grid.2x2", accessibilityDescription: "SuperApp")
+        button.image?.isTemplate = true
+        button.imagePosition = .imageLeading
+        button.toolTip = "SuperApp"
+    }
+
+    /// A count beside the icon while any app needs a click.
+    func updateBadge() {
+        guard let button = statusItem.button else { return }
+        let attention = AppSettings.shared.isEnabled(.apps) ? delegate.apps.summary.attention : 0
+        button.title = attention > 0 ? " \(attention)" : ""
+        button.font = .menuBarFont(ofSize: 11)
+        button.toolTip = attention > 0 ? "SuperApp: \(attention) app\(attention == 1 ? "" : "s") need attention" : "SuperApp"
+    }
+
+    /// Briefly shows another image in place of the icon: a capture saved to
+    /// disk, or the browser just made default.
+    func flash(_ image: NSImage?, template: Bool = true) {
+        guard let button = statusItem.button, let image, !flashing else { return }
+        flashing = true
+        let flashed = image.copy() as? NSImage ?? image
+        flashed.size = NSSize(width: 18, height: 18)
+        flashed.isTemplate = template
+        button.image = flashed
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
+            self?.flashing = false
+            self?.setIcon()
+        }
+    }
+
+    // MARK: Building
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        let settings = AppSettings.shared
+
+        if settings.isEnabled(.capture) { addCaptureSection() }
+        if settings.isEnabled(.browsers) { addBrowserSection() }
+        addGestureSection()
+        if settings.isEnabled(.apps) { addAppsSection() }
+
+        menu.addItem(.separator())
+        menu.addItem(item("Settings…", #selector(openSettings), key: ","))
+        menu.addItem(item("Quit SuperApp", #selector(quit), key: "q"))
+    }
+
+    private func addCaptureSection() {
+        let capture = delegate.capture
+        let entry = item("Capture Region", #selector(captureRegion))
+        entry.image = symbol("camera.viewfinder")
+        entry.attributedTitle = withShortcut("Capture Region", capture.shortcutDisplay)
+        menu.addItem(entry)
+        if capture.isRunning && !capture.hotKeyRegistered {
+            menu.addItem(note("⚠︎ \(capture.shortcutDisplay) is taken by another app"))
+        }
+        menu.addItem(.separator())
+    }
+
+    private func addBrowserSection() {
+        let browsers = delegate.browsers
+        browsers.refresh()
+        menu.addItem(NSMenuItem.sectionHeader(title: "Default Browser"))
+        let list = browsers.menuBrowsers
+        if list.isEmpty { menu.addItem(note("No browsers found")) }
+        for browser in list {
+            let entry = item(browser.name, #selector(makeDefault(_:)))
+            entry.representedObject = browser.id
+            entry.image = browsers.icon(for: browser, size: 16)
+            entry.state = browsers.isDefault(browser) ? .on : .off
+            menu.addItem(entry)
+        }
+        menu.addItem(.separator())
+    }
+
+    private func addGestureSection() {
+        let enabled = AppSettings.shared.isEnabled(.gestures)
+        let toggle = item("Trackpad Edges", #selector(toggleGestures))
+        toggle.image = symbol("slider.vertical.3")
+        toggle.state = enabled ? .on : .off
+        menu.addItem(toggle)
+        guard enabled else { return menu.addItem(.separator()) }
+
+        if !delegate.gestures.isAvailable {
+            menu.addItem(note("The trackpad framework could not be loaded"))
+        } else {
+            GesturesModule.gestureSummary().forEach { menu.addItem(note($0)) }
+        }
+        if !Permission.accessibility.isGranted {
+            let grant = item("⚠︎ Grant Accessibility access…", #selector(grantAccessibility))
+            grant.indentationLevel = 1
+            menu.addItem(grant)
+        }
+        menu.addItem(.separator())
+    }
+
+    private func addAppsSection() {
+        let apps = delegate.apps
+        let summary = apps.summary
+        let title = summary.total == 0 ? "Apps" : "Apps — \(summary.installed) of \(summary.total) installed"
+        menu.addItem(NSMenuItem.sectionHeader(title: title))
+
+        for row in apps.rows where row.state.needsAttention || row.state.isBusy {
+            let entry = item("\(row.entry.name): \(describe(row.state))", #selector(openApps))
+            entry.image = symbol(row.state.isBusy ? "arrow.down.circle" : "exclamationmark.triangle")
+            menu.addItem(entry)
+        }
+        let missing = apps.rows.contains {
+            if case .missing = $0.state { return true }
+            if case .failed = $0.state { return true }
+            return false
+        }
+        if missing { menu.addItem(item("Install Missing Apps", #selector(installMissing))) }
+
+        let sync = item(apps.store.isSyncing ? "Syncing…" : "Sync Now", #selector(syncNow))
+        sync.isEnabled = !apps.store.isSyncing
+        menu.addItem(sync)
+        if let error = apps.store.lastError {
+            menu.addItem(note("⚠︎ " + String(error.prefix(70))))
+        } else {
+            menu.addItem(note(apps.store.origin.label))
+        }
+    }
+
+    private func describe(_ state: AppsModule.State) -> String {
+        switch state {
+        case .missing: return "missing"
+        case .outdated(_, let required, _): return "older than \(required)"
+        case .queued: return "queued"
+        case .installing(let phase): return phase
+        case .needsApproval: return "click to install"
+        case .needsTerminal: return "needs Terminal"
+        case .failed: return "install failed"
+        case .installed, .optional: return ""
+        }
+    }
+
+    // MARK: Helpers
+
+    private func item(_ title: String, _ action: Selector, key: String = "") -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
+        item.target = self
+        return item
+    }
+
+    private func note(_ text: String) -> NSMenuItem {
+        let item = NSMenuItem(title: text, action: nil, keyEquivalent: "")
+        item.isEnabled = false
+        item.indentationLevel = 1
+        return item
+    }
+
+    private func symbol(_ name: String) -> NSImage? {
+        NSImage(systemSymbolName: name, accessibilityDescription: nil)
+    }
+
+    /// The global shortcut, right-aligned like a key equivalent. A real key
+    /// equivalent would only work while the menu is open, which is misleading.
+    private func withShortcut(_ title: String, _ shortcut: String) -> NSAttributedString {
+        let style = NSMutableParagraphStyle()
+        style.tabStops = [NSTextTab(textAlignment: .right, location: 220)]
+        let text = NSMutableAttributedString(string: "\(title)\t", attributes: [
+            .font: NSFont.menuFont(ofSize: 0), .paragraphStyle: style,
+        ])
+        text.append(NSAttributedString(string: shortcut, attributes: [
+            .font: NSFont.menuFont(ofSize: 0), .foregroundColor: NSColor.secondaryLabelColor, .paragraphStyle: style,
+        ]))
+        return text
+    }
+
+    // MARK: Actions
+
+    @objc private func captureRegion() { delegate.capture.beginCapture() }
+
+    @objc private func makeDefault(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? String,
+              let browser = delegate.browsers.browsers.first(where: { $0.id == id }) else { return }
+        Task { await delegate.browsers.makeDefault(browser) }
+    }
+
+    @objc private func toggleGestures() {
+        AppSettings.shared.setEnabled(.gestures, !AppSettings.shared.isEnabled(.gestures))
+    }
+
+    @objc private func grantAccessibility() { Permission.accessibility.request() }
+    @objc private func openApps() { delegate.showSettings(tab: .apps) }
+    @objc private func installMissing() { delegate.apps.installAllMissing() }
+    @objc private func syncNow() { Task { await delegate.apps.sync() } }
+    @objc private func openSettings() { delegate.showSettings() }
+    @objc private func quit() { NSApp.terminate(nil) }
+}

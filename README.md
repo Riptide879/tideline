@@ -1,0 +1,308 @@
+# SuperApp
+
+One menu-bar app for the Mac productivity setup that used to be three projects
+and a handful of scripts:
+
+| Module | What it does | Was |
+| --- | --- | --- |
+| **Screen Capture** | Hotkey, drag a region, annotate, copy or save | Glimpse |
+| **Trackpad Edges** | Hold a modifier and slide along a trackpad edge for volume, brightness and keyboard backlight | EdgeSlide |
+| **Default Browser** | Switch the default browser from the menu bar, with per-browser icons and "Set X Default" launcher apps | `set-default-browser.applescript` + `build-browser-applets.sh` |
+| **App Manager** | Keeps the apps listed in a YAML file on GitHub installed on every Mac. An MDM-lite for your own machines | new |
+
+Each module can be switched off in **Settings → General**. A switched-off module
+registers nothing: no hotkey, no trackpad reader, no timer.
+
+Requires macOS 14 or later. Built on Apple silicon; no dependencies beyond Xcode
+or the Command Line Tools.
+
+---
+
+## Build and install
+
+```bash
+make install        # builds build/SuperApp.app, copies it to /Applications, opens it
+```
+
+Other targets: `make app` (build only), `make run` (build and open from
+`build/`), `make test`, `make icon`, `make clean`.
+
+### Signing
+
+macOS keys the Screen Recording and Accessibility grants to the app's code
+signature. An ad-hoc signature changes on every build, so the grants are lost
+each time. `Config/Local.mk` (gitignored) names a stable identity instead:
+
+```bash
+cp Config/Local.mk.example Config/Local.mk   # SIGN_ID := Glimpse Local Signing
+```
+
+That is the self-signed certificate already made for Glimpse and EdgeSlide; the
+Glimpse README's "Why signing matters here" shows how to create one on a new
+Mac. Without `Config/Local.mk` the build signs ad-hoc and still works.
+
+### Permissions
+
+| Grant | Needed by |
+| --- | --- |
+| Screen & System Audio Recording | Screen Capture |
+| Accessibility | Trackpad Edges (media keys, pointer freeze) and Default Browser (pressing "Use …" in the confirmation dialog) |
+
+Settings → General shows both and opens the right pane. Quit and reopen SuperApp
+after granting Screen Recording.
+
+### Moving over from Glimpse, EdgeSlide and the applets
+
+On first launch SuperApp copies your Glimpse and EdgeSlide settings (including a
+custom capture shortcut) and offers to quit both apps. Left running, they would
+hold the capture hotkey and double every trackpad-edge step. Remove them from
+**System Settings → General → Login Items** so they stay gone.
+
+The old `Set Safari Default.app` / `Set Chrome Default.app` applets can be
+replaced from **Settings → Browsers → Build All Launchers**. The builder
+overwrites only launchers it made itself, or ones the old script made
+(`com.gregg.set-*`). The new launchers need no permissions, and the
+`defaultbrowser` Homebrew formula is no longer used.
+
+---
+
+## The manifest
+
+[`manifest.yaml`](manifest.yaml) is the list of apps and browsers every Mac
+should have. Its header documents every key. A typical entry:
+
+```yaml
+apps:
+  - name: Thaw
+    bundle_id: com.stonerl.Thaw        # how SuperApp knows it is installed
+    team_id: 456BPWQ6U5                 # who must have signed it
+    github: thaw-app/Thaw               # newest release...
+    asset: "Thaw_*.zip"                 # ...this file from it
+    brew: thaw                          # fallback, tried second
+    open_after_install: true
+```
+
+Sources are tried in the order written: `github:` (the newest release, with an
+optional `asset:` glob and `tag:` pin), `url:` (a fixed https download, with an
+optional `sha256:` pin), and `brew:` (a Homebrew cask). `.dmg`, `.zip`,
+`.tar.gz` and `.pkg` all install.
+
+### Where it is read from
+
+By default:
+
+```
+https://raw.githubusercontent.com/Riptide879/superapp/main/manifest.yaml
+```
+
+That is this repository's `main` branch, so every Mac running SuperApp picks up
+edits on its next sync. Until the source can be reached, SuperApp uses the copy
+bundled into the app, which is this file at build time.
+
+### Private repositories
+
+The repository is private, so reading the manifest needs a GitHub credential.
+SuperApp uses, in order:
+
+1. A token saved in **Settings → Apps → Add Token…**, kept in the Keychain. The
+   narrowest choice is a fine-grained token with read-only **Contents** access
+   to this one repository.
+2. Otherwise, the GitHub CLI's login (`gh auth token`). On a Mac where you have
+   run `gh auth login`, nothing else is needed. Turn this off with **Use the gh
+   login** if you would rather it were never read.
+
+A credential is only attached to https requests for `raw.githubusercontent.com`
+and `api.github.com`: the manifest, icons next to it, and release lookups (where
+it also lifts the rate limit from 60 to 5,000 an hour). Downloads never carry
+it, and neither does any other host.
+
+GitHub answers a private file fetched without a token with a 404, so a 404 in
+Settings → Apps usually means "not signed in" rather than "not there".
+
+**Settings → Apps** changes the source. It takes any https URL, or a local file
+(point it at your clone while editing, then switch back). **Edit Manifest on
+GitHub** opens the file in GitHub's editor.
+
+SuperApp re-reads the manifest on launch, every `sync_interval_hours` (default
+6), after the Mac wakes, and on **Sync Now**. It sends an ETag, so an unchanged
+file costs a 304. It caches the last copy that parsed, so an offline launch
+still knows the list, and a copy that fails to parse never replaces one that
+worked. A bad entry is skipped and reported; the rest still apply.
+
+### What installs on its own
+
+A missing app installs without a click only when all of these hold:
+
+- automatic installs are on (Settings → Apps, and `settings.auto_install` in the
+  manifest does not turn them off)
+- the entry has `auto_install` on (the default for apps; browsers default off)
+- the entry pins a `team_id`
+- no password is needed. A `.pkg`, such as NetBird's, always waits for **Install**
+
+Anything else is listed with the reason and an **Install** button. Installs run
+one at a time. A failure stays failed until you click Retry, relaunch SuperApp,
+or change the manifest. Editing the entry is usually the fix, so a changed
+manifest retries everything.
+
+Every attempt is appended to
+`~/Library/Application Support/SuperApp/install-log.jsonl`.
+
+### Trust model
+
+Whoever can edit the manifest decides what gets installed on your Macs, so treat
+the repository like a credential: enable 2FA and protect `main`. Within that,
+SuperApp checks every download before it goes anywhere near `/Applications`:
+
+1. The bundle identifier must be one the entry names.
+2. `codesign --verify --deep --strict` must pass.
+3. The signing team must equal `team_id`, when one is pinned.
+4. Gatekeeper (`spctl --assess`) must accept it as notarized, unless the entry
+   says `allow_unnotarized: true`.
+5. A `url:` download must match `sha256:`, when one is pinned.
+
+For packages, `pkgutil --check-signature` and `spctl --assess --type install`
+cover the same checks. A download that fails any check is deleted; nothing is
+installed.
+
+The rest of the design follows the same principles:
+
+- Plain http is refused for both the manifest and downloads.
+- Commands run with argument arrays, never through a shell.
+- The password prompt comes from macOS itself.
+- A disk image with a licence agreement fails to mount rather than being
+  accepted on your behalf.
+- No `superapp://` link can trigger an install.
+
+---
+
+## Browsers
+
+Everything installed that can open both web links and HTML files is listed, as
+are the entries in the manifest's `browsers:` section, whether installed or not.
+The menu shows the installed ones; a click switches the default and presses
+"Use …" in the system's confirmation dialog.
+
+### Adding a browser
+
+```yaml
+browsers:
+  - name: Brave
+    bundle_id: com.brave.Browser
+    icon: icons/brave.icns     # optional; relative to manifest.yaml, or an https URL
+    brew: brave-browser        # optional; lets Settings install it
+```
+
+Find a bundle identifier with `osascript -e 'id of app "Brave Browser"'`. Browsers
+are never installed on their own unless the entry says `auto_install: true`.
+
+### Icons
+
+Two ways, the same as the old `defaultbrowser/icons` folder:
+
+- **For every Mac**: put the file in [`icons/`](icons), reference it with
+  `icon:`, and push.
+- **For this Mac**: drop an `.icns`, PNG, JPEG, or even an `.app` onto the
+  browser's icon in **Settings → Browsers**. That overrides the manifest's icon.
+
+Either way it becomes the menu icon and the launcher's icon. Changing an icon
+rebuilds that browser's launcher if one exists.
+
+### Launchers and links
+
+**Build Launcher** writes `Set <Browser> Default.app` into `/Applications`
+(changeable). A launcher only opens a link:
+
+| Link | Does |
+| --- | --- |
+| `superapp://browser/<bundle id or manifest id>` | Makes that browser the default |
+| `superapp://capture` | Starts a region capture |
+| `superapp://sync` | Re-reads the manifest |
+| `superapp://settings/<general\|capture\|gestures\|browsers\|apps>` | Opens Settings |
+
+The same links work from Raycast, Shortcuts or `open superapp://browser/safari`.
+
+---
+
+## Developer commands
+
+The app binary doubles as a command-line tool:
+
+```bash
+B=build/SuperApp.app/Contents/MacOS/SuperApp
+
+$B --plan [manifest.yaml]
+$B --fetch [url]
+$B --install-to /tmp/test-apps thaw [manifest.yaml]
+$B --build-launcher /tmp/launchers com.brave.Browser Brave [icon.png]
+```
+
+- `--plan` changes nothing. It reports what a sync would do, resolves each
+  GitHub source to the exact file it would download, and flags any installed app
+  no longer signed by its pinned team. Run it after editing the manifest.
+- `--fetch` reads the configured manifest source (or `url`) the way a sync
+  does, credentials included, and reports the status, which credential was
+  used, and what parsed. It writes nothing.
+- `--install-to` runs the real download → unpack → verify pipeline, but places
+  the app in a scratch folder and leaves Launch Services alone. Homebrew sources
+  are skipped.
+- `--build-launcher` builds one launcher, optionally with an icon.
+
+`make test` runs the unit tests for the YAML reader, manifest validation,
+release-asset selection and version comparison.
+
+Logs: `/usr/bin/log stream --level info --predicate 'subsystem == "com.gregg.superapp"'`
+(the full path matters in zsh, where `log` is a builtin). Trackpad diagnostics
+are written to `~/Library/Caches/com.gregg.superapp/gestures-status.json`.
+
+---
+
+## Layout
+
+```
+Package.swift                SwiftPM: CMultitouch, SuperAppCore, SuperApp, tests
+Makefile                     wraps the binary into SuperApp.app and signs it
+manifest.yaml, icons/        the app list; bundled as the first-run fallback
+Sources/CMultitouch/         MTTouch struct layout (EdgeSlide's bridging header)
+Sources/SuperAppCore/        no AppKit, unit tested:
+  YAML.swift                   the YAML subset reader
+  Manifest.swift               entries, sources, validation
+  GitHubRelease.swift          which release file to download
+  Inventory.swift, Versions.swift, ManifestLocation.swift
+Sources/SuperApp/
+  App/                       entry point, delegate, menu, links, CLI commands
+  Settings/                  SwiftUI settings window, one tab per module
+  Support/                   paths, logging, processes, permissions, migration
+  Modules/Capture/           Glimpse, unchanged apart from naming
+  Modules/Gestures/          EdgeSlide, unchanged apart from naming
+  Modules/Browsers/          switching, icons, launchers
+  Modules/Apps/              manifest sync, locating, downloading, installing
+tools/IconGen/               the icon generator shared with Glimpse and EdgeSlide
+```
+
+The capture and gesture code is Glimpse's and EdgeSlide's with the app shells
+removed. Their READMEs' notes on coordinate spaces, the single render path,
+multitouch device lifetimes and the keyboard-backlight caveat still apply.
+
+### The YAML reader
+
+`SuperAppCore/YAML.swift` reads the subset hand-written config files use: block
+mappings and lists, quoted and plain scalars, `|`/`>` blocks, one-line
+`[...]`/`{...}`, and comments. It rejects anchors, aliases, tags and multiple
+documents with an error that names the line, rather than guessing. Writing it
+kept the build free of package dependencies, as Glimpse and EdgeSlide are.
+
+---
+
+## Not yet
+
+- **Release downloads from private repositories.** The manifest can live in a
+  private repo, but `github:` sources must be public releases.
+- **Removing apps.** The manifest can only add. An `absent` state is the obvious
+  next step, but uninstalling unattended deserves care.
+- **Upgrades.** Apps with their own updater (most of these use Sparkle) keep
+  themselves current. `min_version` flags an older copy for a one-click update,
+  but SuperApp does not chase every release.
+- **Command-line tools.** Only apps; Homebrew formulae would be a small addition.
+- **The EdgeSlide probe** (`edgeslide-probe`) was not carried over; the
+  diagnostics file covers most of what it showed.
+- The browser dialog clicker matches the English "Use …" button title.
