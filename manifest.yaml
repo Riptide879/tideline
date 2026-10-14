@@ -165,11 +165,6 @@ browsers:
     bundle_id: company.thebrowser.dia
     brew: thebrowsercompany-dia
 
-  - name: Comet
-    description: Perplexity's AI browser
-    bundle_id: ai.perplexity.comet
-    brew: comet
-
   - name: ChatGPT Atlas
     description: OpenAI's AI browser
     bundle_id: com.openai.atlas
