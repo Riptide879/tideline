@@ -60,6 +60,14 @@ settings:
   sync_interval_hours: 6
 
 apps:
+  - name: Homebrew
+    description: Package manager; the brew sources in this file need it
+    homepage: https://brew.sh
+    path: [/opt/homebrew/bin/brew, /usr/local/bin/brew]
+    team_id: 927JGANW46
+    github: Homebrew/brew
+    asset: "Homebrew*.pkg"
+
   - name: Thaw
     description: Menu bar manager for hiding and rearranging menu bar items
     homepage: https://github.com/thaw-app/Thaw
