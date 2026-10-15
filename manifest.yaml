@@ -11,7 +11,8 @@
 #   name                 Display name. Required.
 #   id                   Stable identifier; defaults to the name in lower-case-with-dashes.
 #   bundle_id            How SuperApp tells whether the app is installed. One value or a list.
-#   path                 Extra places to look (absolute, or starting with ~/).
+#   path                 Extra places to look (absolute, or starting with ~/). A tool
+#                        that is not an app, such as Homebrew's brew, is found this way.
 #   team_id              Apple Developer Team ID the app must be signed by.
 #                        Find it with: codesign -dv /Applications/X.app 2>&1 | grep Team
 #                        Required for unattended installs.

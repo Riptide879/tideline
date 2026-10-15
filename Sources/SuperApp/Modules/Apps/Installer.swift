@@ -110,6 +110,7 @@ struct Installer {
         guard !entry.sources.isEmpty else { throw InstallFailure.noSources }
         var errors: [String] = []
         var approvalNeeded: InstallFailure?
+        var neededHomebrew = false
 
         for source in entry.sources {
             do {
@@ -122,6 +123,8 @@ struct Installer {
                     approvalNeeded = approvalNeeded ?? failure
                 case .cancelled:
                     throw failure
+                case .homebrewMissing:
+                    neededHomebrew = true
                 default:
                     errors.append("\(source): \(failure.localizedDescription)")
                 }
@@ -132,6 +135,9 @@ struct Installer {
             }
         }
         if let approvalNeeded { throw approvalNeeded }
+        // Homebrew would have been a way in; once it is installed this can
+        // simply be tried again.
+        if neededHomebrew { throw InstallFailure.homebrewMissing }
         throw InstallFailure.allSourcesFailed(errors)
     }
 

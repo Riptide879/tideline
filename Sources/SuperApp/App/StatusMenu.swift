@@ -152,6 +152,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         case .installing(let phase): return phase
         case .needsApproval: return "click to install"
         case .needsTerminal: return "needs Terminal"
+        case .waitingForHomebrew: return "waiting for Homebrew"
         case .failed: return "install failed"
         case .installed, .optional: return ""
         }

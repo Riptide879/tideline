@@ -57,7 +57,7 @@ public enum ManifestWriter {
     /// Adds `draft` at the end of its section (`apps:` or `browsers:`),
     /// creating the section if the manifest has none. Returns the new text
     /// and the id the entry was given.
-    public static func adding(_ draft: EntryDraft, to text: String) throws -> (text: String, id: String) {
+    public static func adding(_ draft: EntryDraft, to text: String, atTop: Bool = false) throws -> (text: String, id: String) {
         let existing = try Manifest.parse(text).manifest
         let section = draft.section
         let taken = Set((draft.isBrowser ? existing.browsers.map(\.id) : existing.apps.map(\.id)))
@@ -81,17 +81,22 @@ public enum ManifestWriter {
             }
 
             let end = sectionEnd(after: header, in: lines)
-            let indent = lines[(header + 1)..<end]
-                .first { isListItem($0) }
-                .map { String($0.prefix { $0 == " " }) } ?? "  "
-            var insertAt = end
-            while insertAt > header + 1, isBlank(lines[insertAt - 1]) || lines[insertAt - 1].hasPrefix("#") {
-                insertAt -= 1
-            }
+            let firstItem = ((header + 1)..<end).first { isListItem(lines[$0]) }
+            let indent = firstItem.map { String(lines[$0].prefix { $0 == " " }) } ?? "  "
             var block = entryYAML(draft, id: explicitID, indent: indent).components(separatedBy: "\n")
-            if insertAt > header + 1 { block.insert("", at: 0) }
-            if insertAt < lines.count, !isBlank(lines[insertAt]) { block.append("") }
-            lines.insert(contentsOf: block, at: insertAt)
+            if atTop, let firstItem {
+                // Ahead of the first entry, after any comment that heads the section.
+                block.append("")
+                lines.insert(contentsOf: block, at: firstItem)
+            } else {
+                var insertAt = end
+                while insertAt > header + 1, isBlank(lines[insertAt - 1]) || lines[insertAt - 1].hasPrefix("#") {
+                    insertAt -= 1
+                }
+                if insertAt > header + 1 { block.insert("", at: 0) }
+                if insertAt < lines.count, !isBlank(lines[insertAt]) { block.append("") }
+                lines.insert(contentsOf: block, at: insertAt)
+            }
         } else {
             while let last = lines.last, isBlank(last) { lines.removeLast() }
             lines += ["", "\(section):"] + entryYAML(draft, id: explicitID, indent: "  ").components(separatedBy: "\n") + [""]

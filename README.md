@@ -88,6 +88,27 @@ optional `sha256:` pin), `brew:` (a Homebrew cask) and `mas:` (a Mac App Store
 app, by the number in its apps.apple.com link). `.dmg`, `.zip`, `.tar.gz` and
 `.pkg` all install.
 
+### Homebrew itself
+
+The first entry in `apps:` installs Homebrew on a Mac that does not have it:
+
+```yaml
+  - name: Homebrew
+    path: [/opt/homebrew/bin/brew, /usr/local/bin/brew]
+    team_id: 927JGANW46
+    github: Homebrew/brew
+    asset: "Homebrew*.pkg"
+```
+
+It is a command-line tool, so it is found by path rather than bundle ID, and it
+installs from the signed, notarized package Homebrew publishes with each
+release. Like any package, that needs your administrator password, so it waits
+for one click on **Install**. An app whose only remaining source is `brew:`
+shows **Waiting for Homebrew** with an **Install Homebrew** button, and retries
+on its own once Homebrew is there, whether SuperApp installed it or you did. If
+a manifest uses `brew:` sources without a Homebrew entry, Settings → Apps offers
+to add one (`--add-homebrew` does the same from Terminal).
+
 ### Mac App Store apps
 
 ```yaml
@@ -340,6 +361,7 @@ $B --edit-check [url]
 $B --save-manifest edited.yaml [url] [--sha <blob sha>]
 $B --add-mas 1451685025 [more IDs or apps.apple.com links]
 $B --catalog <search terms>
+$B --add-homebrew
 $B --install-to /tmp/test-apps thaw [manifest.yaml]
 $B --build-launcher /tmp/launchers com.brave.Browser Brave [icon.png]
 ```

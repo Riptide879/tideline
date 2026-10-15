@@ -245,3 +245,38 @@ extension EntryDraft {
             || (summary ?? "").lowercased().hasPrefix("browser")
     }
 }
+
+// MARK: - Homebrew itself
+
+extension EntryDraft {
+    /// Homebrew, from the signed package it publishes with each release. It
+    /// is a command-line tool, not an app, so it is found by path. The package
+    /// needs an administrator password, so it waits for a click on Install.
+    public static let homebrew = EntryDraft(
+        name: "Homebrew",
+        summary: "Package manager; the brew sources in this file need it",
+        homepage: "https://brew.sh",
+        paths: AppEntry.homebrewPaths,
+        teamID: "927JGANW46",
+        sources: [.github(repo: "Homebrew/brew", asset: "Homebrew*.pkg", tag: nil)]
+    )
+}
+
+extension AppEntry {
+    /// Where `brew` lives: Apple silicon, then Intel.
+    public static let homebrewPaths = ["/opt/homebrew/bin/brew", "/usr/local/bin/brew"]
+
+    /// This entry is Homebrew itself.
+    public var providesHomebrew: Bool { paths.contains { Self.homebrewPaths.contains($0) } }
+
+    /// Some source installs through Homebrew.
+    public var usesHomebrew: Bool { sources.contains { if case .brew = $0 { return true }; return false } }
+}
+
+extension Manifest {
+    /// Entries install with `brew:` but nothing in the manifest installs
+    /// Homebrew, so a new Mac would have no way to get it.
+    public var lacksHomebrew: Bool {
+        allEntries.contains(where: \.usesHomebrew) && !allEntries.contains(where: \.providesHomebrew)
+    }
+}

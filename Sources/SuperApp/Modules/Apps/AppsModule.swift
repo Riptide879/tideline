@@ -22,6 +22,8 @@ final class AppsModule: ObservableObject {
         case installing(String)
         case needsApproval(String)
         case needsTerminal(String)
+        /// Only installable through Homebrew, which this Mac does not have yet.
+        case waitingForHomebrew
         case failed(String)
 
         var isInstalled: Bool {
@@ -32,7 +34,7 @@ final class AppsModule: ObservableObject {
         /// Wants a person to look at it.
         var needsAttention: Bool {
             switch self {
-            case .outdated, .needsApproval, .needsTerminal, .failed: return true
+            case .outdated, .needsApproval, .needsTerminal, .waitingForHomebrew, .failed: return true
             case .missing(let blocker): return blocker?.needsAttention ?? false
             default: return false
             }
@@ -213,6 +215,11 @@ final class AppsModule: ObservableObject {
     func refreshInventory() {
         let manifest = store.manifest ?? Manifest()
         let index = AppLocator.indexApplicationFolders()
+        // Homebrew has arrived (installed here or by hand): what was waiting for
+        // it gets another go.
+        if Homebrew.executable != nil {
+            sticky = sticky.filter { $0.value != .waitingForHomebrew }
+        }
         var newRows: [Row] = []
 
         func add(_ entry: AppEntry, isBrowser: Bool) {
@@ -312,11 +319,32 @@ final class AppsModule: ObservableObject {
         for row in visibleRows {
             // App Store apps install from the App Store's window, one at a time.
             if row.entry.isAppStoreOnly { continue }
+            // Without Homebrew these would only fail again.
+            if row.state == .waitingForHomebrew && Homebrew.executable == nil { continue }
             switch row.state {
             case .missing, .failed, .needsApproval: install(row)
             // Optional entries stay optional; they install one click at a time.
             default: continue
             }
+        }
+    }
+
+    /// Retries everything that was waiting for Homebrew: unattended where the
+    /// manifest allows it, otherwise it goes back to waiting for a click.
+    private func homebrewArrived() {
+        sticky = sticky.filter { $0.value != .waitingForHomebrew }
+        refreshInventory()
+        installMissingAutomatically()
+    }
+
+    /// The manifest's Homebrew entry, if it has one.
+    var homebrewRow: Row? { rows.first { $0.entry.providesHomebrew } }
+
+    /// Adds Homebrew to the top of the manifest, so a new Mac gets it before
+    /// the apps that install with it.
+    func addHomebrewToManifest() async throws {
+        try await editManifest("Add Homebrew to the manifest") {
+            try ManifestWriter.adding(.homebrew, to: $0, atTop: true).text
         }
     }
 
@@ -403,6 +431,7 @@ final class AppsModule: ObservableObject {
             let report = try await installer.run()
             sticky[id] = nil
             setState(.installed(version: report.version, path: report.url.path), for: id)
+            if row.entry.providesHomebrew { homebrewArrived() }
             InstallLog.record(row.entry, source: report.source, outcome: "installed", path: report.url.path, version: report.version)
             Log.apps.info("Installed \(row.entry.name, privacy: .public) from \(report.source.description, privacy: .public)")
             if row.entry.openAfterInstall {
@@ -416,6 +445,7 @@ final class AppsModule: ObservableObject {
             case let .needsApproval(reason): state = .needsApproval(reason)
             case let .needsTerminal(command): state = .needsTerminal(command)
             case let .needsAppStore(appID): state = .missing(blocker: .appStore(id: appID))
+            case .homebrewMissing: state = .waitingForHomebrew
             case .cancelled: state = row.entry.autoInstall ? .needsApproval("The install was cancelled. Click Install to try again.") : .optional
             default: state = .failed(failure.localizedDescription)
             }

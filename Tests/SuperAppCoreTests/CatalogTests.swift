@@ -105,6 +105,29 @@ final class ManifestWriterTests: XCTestCase {
         XCTAssertEqual(replaced.components(separatedBy: "\n").count, original.components(separatedBy: "\n").count)
     }
 
+    func testHomebrewGoesFirst() throws {
+        let original = repositoryManifest
+        let (text, id) = try ManifestWriter.adding(.homebrew, to: original.replacingOccurrences(of: "  - name: Homebrew\n", with: "  - name: Homebrew Gone\n"), atTop: true)
+        let manifest = try Manifest.parse(text).manifest
+        let homebrew = try XCTUnwrap(manifest.apps.first)
+        XCTAssertEqual(homebrew.id, id)
+        XCTAssertTrue(homebrew.providesHomebrew)
+        XCTAssertEqual(homebrew.paths, ["/opt/homebrew/bin/brew", "/usr/local/bin/brew"])
+        XCTAssertEqual(homebrew.teamID, "927JGANW46")
+        XCTAssertEqual(homebrew.sources, [.github(repo: "Homebrew/brew", asset: "Homebrew*.pkg", tag: nil)])
+        XCTAssertFalse(manifest.lacksHomebrew)
+
+        let withoutIt = try Manifest.parse("apps:\n  - name: X\n    bundle_id: com.x.y\n    brew: x\n").manifest
+        XCTAssertTrue(withoutIt.lacksHomebrew, "a brew source with nothing to install Homebrew")
+        XCTAssertFalse(try Manifest.parse("apps:\n  - name: X\n    bundle_id: com.x.y\n    mas: 123456789\n").manifest.lacksHomebrew)
+    }
+
+    func testAddingAtTopKeepsTheSectionComment() throws {
+        let original = "apps:\n  # The essentials\n  - name: A\n    bundle_id: com.example.a\n"
+        let (text, _) = try ManifestWriter.adding(EntryDraft(name: "B", bundleIDs: ["com.example.b"]), to: original, atTop: true)
+        XCTAssertEqual(text, "apps:\n  # The essentials\n  - name: B\n    bundle_id: com.example.b\n\n  - name: A\n    bundle_id: com.example.a\n")
+    }
+
     func testScalarsReadBackUnchanged() throws {
         let values = ["Menu bar: hides items", "yes", "1.10", "Perplexity's AI browser", "#tag", "https://x.test/a",
                       "trailing ", "- dash", "quote \" and \\ backslash", "Tab\there", "Ünïcødé", "null", "*star", "a: b # c"]

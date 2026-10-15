@@ -9,6 +9,7 @@ import SuperAppCore
 ///     SuperApp.app/Contents/MacOS/SuperApp --save-manifest <file> [url] [--sha <blob sha>]
 ///     SuperApp.app/Contents/MacOS/SuperApp --add-mas <App Store ID or link>...
 ///     SuperApp.app/Contents/MacOS/SuperApp --catalog <search terms>
+///     SuperApp.app/Contents/MacOS/SuperApp --add-homebrew
 ///     SuperApp.app/Contents/MacOS/SuperApp --install-to <folder> <id> [manifest.yaml]
 ///     SuperApp.app/Contents/MacOS/SuperApp --build-launcher <folder> <bundle id> <name> [icon]
 ///
@@ -31,6 +32,7 @@ enum CommandLineTool {
                 case "--edit-check": try await editCheck(args.dropFirst().first)
                 case "--save-manifest" where args.count >= 2: try await saveManifest(Array(args.dropFirst()))
                 case "--add-mas" where args.count >= 2: try await addAppStoreApps(Array(args.dropFirst()))
+                case "--add-homebrew": try await addHomebrew()
                 case "--catalog" where args.count >= 2: try await catalogSearch(args.dropFirst().joined(separator: " "))
                 case "--install-to" where args.count >= 3:
                     try await install(id: args[2], into: URL(fileURLWithPath: args[1]), manifestPath: args.dropFirst(3).first)
@@ -45,7 +47,7 @@ enum CommandLineTool {
                                                               in: URL(fileURLWithPath: args[1]))
                     print("built \(url.path)")
                 default:
-                    print("usage: SuperApp --plan [manifest.yaml] | --fetch [url] | --edit-check [url] | --save-manifest <file> [url] [--sha SHA] | --add-mas <id>... | --catalog <terms> | --install-to <folder> <id> [manifest.yaml] | --build-launcher <folder> <bundle id> <name> [icon]")
+                    print("usage: SuperApp --plan [manifest.yaml] | --fetch [url] | --edit-check [url] | --save-manifest <file> [url] [--sha SHA] | --add-mas <id>... | --add-homebrew | --catalog <terms> | --install-to <folder> <id> [manifest.yaml] | --build-launcher <folder> <bundle id> <name> [icon]")
                     status = 2
                 }
             } catch {
@@ -90,7 +92,7 @@ enum CommandLineTool {
                 let installed = AppLocator.find(entry, folderIndex: index)
                 switch Inventory.status(of: entry, installed: installed) {
                 case let .installed(app):
-                    print("  ✓ \(entry.name) \(app.version ?? "") — \(app.path)\(try await teamDrift(entry, app))")
+                    print("  ✓ \(entry.name)\(app.version.map { " \($0)" } ?? "") — \(app.path)\(try await teamDrift(entry, app))")
                 case let .outdated(app, required):
                     print("  ↑ \(entry.name) \(app.version ?? "?") < \(required) — would update")
                 case .missing:
@@ -112,7 +114,9 @@ enum CommandLineTool {
     /// An installed app whose signing team no longer matches the pin is worth
     /// knowing about: either the manifest is wrong, or the app is not what it was.
     private static func teamDrift(_ entry: AppEntry, _ app: InstalledApp) async throws -> String {
-        guard let expected = entry.teamID else { return "" }
+        // A pin applies to an app's own signature; a tool found by path (such as
+        // brew, a script) is checked through its installer package instead.
+        guard let expected = entry.teamID, app.path.hasSuffix(".app") else { return "" }
         let team = await CodeSignature.info(of: URL(fileURLWithPath: app.path)).teamID
         return team == expected ? "" : "  ⚠︎ signed by \(team ?? "no team"), manifest pins \(expected)"
     }
@@ -237,6 +241,21 @@ enum CommandLineTool {
             return text
         }
         print(added.isEmpty ? "nothing to add" : "added \(added.joined(separator: ", ")) to \(ManifestDocument.target(for: source).label)")
+    }
+
+    // MARK: --add-homebrew
+
+    /// Puts Homebrew at the top of the manifest's apps, unless something in
+    /// it already installs Homebrew.
+    private static func addHomebrew() async throws {
+        guard let source = AppsSettings.shared.manifestSource else { throw URLError(.badURL) }
+        var added = false
+        _ = try await ManifestDocument.modify(source: source, message: "Add Homebrew to the manifest") { text in
+            if try Manifest.parse(text).manifest.allEntries.contains(where: \.providesHomebrew) { added = false; return text }
+            added = true
+            return try ManifestWriter.adding(.homebrew, to: text, atTop: true).text
+        }
+        print(added ? "added Homebrew to \(ManifestDocument.target(for: source).label)" : "the manifest already installs Homebrew")
     }
 
     // MARK: --catalog

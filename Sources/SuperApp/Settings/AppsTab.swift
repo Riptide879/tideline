@@ -16,6 +16,7 @@ struct AppsTab: View {
         VStack(spacing: 0) {
             sourceBox
             Divider()
+            if store.manifest?.lacksHomebrew == true { homebrewBanner }
             List {
                 Section("Apps") {
                     ForEach(shown(apps.appRows)) { AppRowView(row: $0) }
@@ -34,6 +35,35 @@ struct AppsTab: View {
         }
         .onAppear { apps.refreshInventory() }
         .overlay(alignment: .top) { DisabledBanner(module: .apps) }
+    }
+
+    @State private var addingHomebrew = false
+    @State private var homebrewError: String?
+
+    /// Some entries install with Homebrew, but nothing installs Homebrew:
+    /// on a new Mac those entries could never install.
+    private var homebrewBanner: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Some entries install with Homebrew, but the manifest does not install Homebrew itself.")
+                    .font(.callout)
+                Text(homebrewError ?? "Add it, and a Mac without Homebrew gets it first (from Homebrew's signed package, after one click for your password).")
+                    .font(.caption).foregroundStyle(homebrewError == nil ? Color.secondary : Color.red)
+            }
+            Spacer()
+            Button(addingHomebrew ? "Adding…" : "Add Homebrew to the Manifest") {
+                addingHomebrew = true
+                Task {
+                    do { try await apps.addHomebrewToManifest(); homebrewError = nil } catch { homebrewError = error.localizedDescription }
+                    addingHomebrew = false
+                }
+            }
+            .disabled(addingHomebrew)
+        }
+        .controlSize(.small)
+        .padding(10)
+        .background(.orange.opacity(0.08))
     }
 
     private func shown(_ rows: [AppsModule.Row]) -> [AppsModule.Row] {
@@ -228,7 +258,7 @@ private struct AppRowView: View {
     /// Installed, unpinned, and not from the App Store: pinning lets it
     /// reinstall unattended on other Macs.
     private var canPinTeam: Bool {
-        row.entry.teamID == nil && !row.entry.isAppStoreOnly && row.state.installedPath != nil
+        row.entry.teamID == nil && !row.entry.isAppStoreOnly && row.state.installedPath?.hasSuffix(".app") == true
     }
 
     var body: some View {
@@ -360,6 +390,14 @@ private struct AppRowView: View {
             Button("Update") { apps.install(row) }
         case .needsTerminal:
             Button("Open Terminal") { apps.openTerminal(for: row) }
+        case .waitingForHomebrew:
+            if let homebrew = apps.homebrewRow, !homebrew.state.isBusy {
+                Button("Install Homebrew") { apps.install(homebrew) }
+            } else if apps.homebrewRow == nil {
+                Button("Get Homebrew") { NSWorkspace.shared.open(URL(string: "https://brew.sh")!) }
+            } else {
+                ProgressView().controlSize(.small)
+            }
         case .installed(_, let path):
             Button("Open") { NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: path), configuration: .init(), completionHandler: nil) }
                 .buttonStyle(.borderless)
@@ -388,6 +426,7 @@ struct AppStateLabel: View {
             case let .installing(phase): return (phase, .blue)
             case let .needsApproval(reason): return (reason, .orange)
             case let .needsTerminal(command): return ("Needs Terminal: \(command)", .orange)
+            case .waitingForHomebrew: return ("Waiting for Homebrew, which installs it", .orange)
             case let .failed(message): return (message, .red)
             }
         }()
