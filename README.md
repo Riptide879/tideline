@@ -264,6 +264,26 @@ are the entries in the manifest's `browsers:` section, whether installed or not.
 The menu shows the installed ones; a click switches the default and presses
 "Use …" in the system's confirmation dialog.
 
+How a switch works: SuperApp steps to the front (macOS only shows the
+confirmation for the app in front), asks through `NSWorkspace`'s
+default-application API, and presses the dialog's "Use …" button with
+Accessibility. The dialog names apps by their short bundle name ("Chrome", not
+"Google Chrome"); within the system's own dialog the verb alone is enough. If
+a question is already waiting, SuperApp answers it rather than stacking
+another. If no button can be matched, the dialog's structure is written to
+`~/Library/Caches/com.gregg.superapp/browser-dialog.txt`.
+
+To test the dialog handling without changing anything, turn on diagnostics and
+ask for a switch that SuperApp then declines with "Keep …":
+
+```bash
+defaults write com.gregg.superapp debug.diagnostics -bool YES
+open superapp://diagnose/browser-dialog/com.apple.Safari
+defaults delete com.gregg.superapp debug.diagnostics
+```
+
+Leave diagnostics off otherwise; any web page can open a `superapp://` link.
+
 ### Adding a browser
 
 ```yaml

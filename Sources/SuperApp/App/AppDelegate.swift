@@ -162,6 +162,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Task { await apps.sync() }
         case "manifest":
             showManifestEditor()
+        case "diagnose":
+            diagnose(url)
         case "catalog":
             // superapp://catalog/<search terms> opens with a search filled in.
             showCatalog(query: target)
@@ -180,6 +182,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate(ignoringOtherApps: true)
         settingsWindow?.showWindow(nil)
         settingsWindow?.window?.makeKeyAndOrderFront(nil)
+    }
+
+    /// `superapp://diagnose/browser-dialog/<bundle id>` asks macOS to switch
+    /// to that browser and then presses Keep, which tests the dialog search
+    /// without changing anything, and writes the dialog's structure to a file.
+    /// Off unless `defaults write com.gregg.superapp debug.diagnostics -bool YES`,
+    /// since any web page can open a superapp:// link.
+    private func diagnose(_ url: URL) {
+        guard UserDefaults.standard.bool(forKey: "debug.diagnostics") else {
+            Log.app.error("Diagnostics link ignored; debug.diagnostics is off")
+            return
+        }
+        let parts = url.pathComponents.filter { $0 != "/" }
+        guard parts.first == "browser-dialog", parts.count >= 2 else { return }
+        let bundleID = parts[1]
+        Task.detached {
+            let outcome = await DefaultBrowser.set(bundleID, answer: .keep)
+            Log.browsers.info("Diagnostic for \(bundleID, privacy: .public): \(String(describing: outcome), privacy: .public)")
+        }
     }
 
     /// Opens the manifest editor, optionally at one entry (`apps/<id>` or

@@ -193,7 +193,11 @@ final class BrowsersModule: ObservableObject {
         case .needsManualConfirmation:
             message = "Click “Use \(item.name)” in the dialog. Grant SuperApp Accessibility access to have it clicked for you."
         case .notConfirmed:
-            message = "macOS did not confirm the change to \(item.name)."
+            message = "macOS did not confirm the change to \(item.name). If its dialog is showing, click “Use \(item.name)”."
+        case .kept:
+            message = "Kept the current browser."
+        case .awaitingConfirmation:
+            message = "macOS is asking whether to use \(item.name); answer its dialog."
         }
         Log.browsers.info("Switch to \(item.bundleID, privacy: .public): \(String(describing: outcome), privacy: .public)")
         onSwitched?(item, outcome)
