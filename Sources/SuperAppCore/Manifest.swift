@@ -102,14 +102,38 @@ public enum InstallSource: Equatable, CustomStringConvertible {
     case url(URL, sha256: String?)
     /// `brew install --cask`.
     case brew(cask: String)
+    /// The Mac App Store, by app ID (the number in its apps.apple.com link).
+    /// Apple signs and delivers these, so no team pin is needed, but the App
+    /// Store only installs on a click in its own window.
+    case mas(id: Int)
 
     public var description: String {
         switch self {
         case let .github(repo, _, tag): return "GitHub \(repo)" + (tag.map { " @ \($0)" } ?? "")
         case let .url(url, _): return "download from \(url.host ?? url.absoluteString)"
         case let .brew(cask): return "Homebrew cask \(cask)"
+        case let .mas(id): return "Mac App Store (\(id))"
         }
     }
+
+    public var appStoreID: Int? {
+        if case let .mas(id) = self { return id }
+        return nil
+    }
+
+    /// Opens the app's page in the App Store app.
+    public static func appStoreURL(id: Int) -> URL {
+        URL(string: "macappstore://apps.apple.com/app/id\(id)")!
+    }
+}
+
+extension AppEntry {
+    /// Every source is the App Store: SuperApp can point at it, not install it.
+    public var isAppStoreOnly: Bool {
+        !sources.isEmpty && sources.allSatisfy { $0.appStoreID != nil }
+    }
+
+    public var appStoreID: Int? { sources.lazy.compactMap(\.appStoreID).first }
 }
 
 public struct ManifestIssue: Equatable, CustomStringConvertible {
@@ -146,6 +170,9 @@ extension Manifest {
         /// Warnings are things like an unknown key. Errors mean an entry was left
         /// out; the rest of the manifest still applies.
         public let issues: [ManifestIssue]
+        /// The line each entry starts on, keyed `apps/<id>` or `browsers/<id>`,
+        /// so an editor can jump to it.
+        public var entryLines: [String: Int] = [:]
     }
 
     /// Reads a manifest. Throws only when the file as a whole cannot be used;
@@ -194,15 +221,17 @@ extension Manifest {
             issues += reader.issues
         }
 
-        manifest.apps = try parseList(root["apps"], section: "apps", isBrowser: false, issues: &issues)
+        var lines: [String: Int] = [:]
+        manifest.apps = try parseList(root["apps"], section: "apps", isBrowser: false, issues: &issues, lines: &lines)
             .map(\.app)
-        manifest.browsers = try parseList(root["browsers"], section: "browsers", isBrowser: true, issues: &issues)
+        manifest.browsers = try parseList(root["browsers"], section: "browsers", isBrowser: true,
+                                          issues: &issues, lines: &lines)
 
-        return LoadResult(manifest: manifest, issues: issues)
+        return LoadResult(manifest: manifest, issues: issues, entryLines: lines)
     }
 
     private static func parseList(_ node: YAMLNode?, section: String, isBrowser: Bool,
-                                  issues: inout [ManifestIssue]) throws -> [BrowserEntry] {
+                                  issues: inout [ManifestIssue], lines: inout [String: Int]) throws -> [BrowserEntry] {
         guard let node, !node.isNull else { return [] }
         guard let items = node.array else {
             throw ManifestError.structure("'\(section)' should be a list of entries starting with '-', but it is \(node.kindName)")
@@ -220,6 +249,7 @@ extension Manifest {
                     throw EntryError("id '\(entry.id)' is already used by \(previous); give one of them an explicit 'id:'")
                 }
                 seenIDs[entry.id] = path
+                lines["\(section)/\(entry.id)"] = item.line
                 entries.append(entry)
             } catch let error as EntryError {
                 issues.append(ManifestIssue(severity: .error, path: path, message: error.message + "; entry skipped"))
@@ -231,7 +261,7 @@ extension Manifest {
 
     private static let appKeys: Set<String> = [
         "id", "name", "description", "homepage", "bundle_id", "bundle_ids", "path", "paths",
-        "team_id", "sources", "github", "asset", "tag", "url", "sha256", "brew",
+        "team_id", "sources", "github", "asset", "tag", "url", "sha256", "brew", "mas",
         "auto_install", "open_after_install", "min_version", "app", "allow_unnotarized",
     ]
     private static let browserKeys: Set<String> = appKeys.union(["icon", "launcher"])
@@ -296,7 +326,7 @@ extension Manifest {
     /// Sources come either as a `sources:` list, or as `github:` / `url:` /
     /// `brew:` keys directly on the entry, tried in the order they are written.
     private static func parseSources(_ reader: inout EntryReader) throws -> [InstallSource] {
-        let shorthandKeys = reader.orderedKeys.filter { ["github", "url", "brew"].contains($0) }
+        let shorthandKeys = reader.orderedKeys.filter { sourceKinds.contains($0) }
 
         if let list = reader.take("sources") {
             guard shorthandKeys.isEmpty else {
@@ -311,13 +341,13 @@ extension Manifest {
                 var sourceReader = EntryReader(node: item, path: "\(reader.path) sources[\(index)]")
                 defer { reader.issues += sourceReader.issues }
                 try sourceReader.requireMapping()
-                let kinds = sourceReader.orderedKeys.filter { ["github", "url", "brew"].contains($0) }
+                let kinds = sourceReader.orderedKeys.filter { sourceKinds.contains($0) }
                 guard kinds.count == 1 else {
-                    throw EntryError("each source needs exactly one of 'github', 'url' or 'brew'")
+                    throw EntryError("each source needs exactly one of 'github', 'url', 'brew' or 'mas'")
                 }
                 try checkSourceOptions(kind: kinds[0], sourceReader)
                 let source = try parseSource(kind: kinds[0], &sourceReader)
-                sourceReader.reportUnknownKeys(known: ["github", "url", "brew", "asset", "tag", "sha256"])
+                sourceReader.reportUnknownKeys(known: sourceKinds.union(["asset", "tag", "sha256"]))
                 return source
             }
         }
@@ -339,8 +369,16 @@ extension Manifest {
         }
     }
 
+    private static let sourceKinds: Set<String> = ["github", "url", "brew", "mas"]
+
     private static func parseSource(kind: String, _ reader: inout EntryReader) throws -> InstallSource {
         switch kind {
+        case "mas":
+            guard let text = try reader.string("mas"), let id = appStoreID(from: text) else {
+                throw EntryError("'mas' should be the App Store ID, e.g. 1451685025 (the number after 'id' in its apps.apple.com link)")
+            }
+            return .mas(id: id)
+
         case "github":
             guard let repo = try reader.string("github") else { throw EntryError("'github' needs owner/repo") }
             let parts = repo.split(separator: "/", omittingEmptySubsequences: false)
@@ -371,6 +409,14 @@ extension Manifest {
         }
     }
 
+    /// `1451685025`, `id1451685025`, or an apps.apple.com link.
+    public static func appStoreID(from text: String) -> Int? {
+        let text = text.trimmingCharacters(in: .whitespaces)
+        if let id = Int(text), id > 0 { return id }
+        guard let range = text.range(of: #"id(\d{6,12})"#, options: .regularExpression) else { return nil }
+        return Int(text[range].dropFirst(2))
+    }
+
     public static func slug(_ name: String) -> String {
         var out = ""
         for char in name.lowercased() {
@@ -391,6 +437,40 @@ extension Manifest {
 
     private static func isRepoCharacter(_ char: Character) -> Bool {
         char.isASCII && (char.isLetter || char.isNumber || "-_.".contains(char))
+    }
+}
+
+// MARK: - Changes
+
+extension Manifest {
+    /// What changed between `old` and this manifest, in words, for confirming
+    /// an edit before it is saved: "adds Brave", "removes Opera",
+    /// "changes Thaw", "changes settings".
+    public func changes(from old: Manifest) -> [String] {
+        var lines: [String] = []
+        func compare(_ new: [AppEntry], _ old: [AppEntry], noun: String) {
+            let oldByID = Dictionary(old.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            let newIDs = Set(new.map(\.id))
+            for entry in new {
+                if let before = oldByID[entry.id] {
+                    if before != entry { lines.append("changes \(noun)\(entry.name)") }
+                } else {
+                    lines.append("adds \(noun)\(entry.name)")
+                }
+            }
+            for entry in old where !newIDs.contains(entry.id) { lines.append("removes \(noun)\(entry.name)") }
+        }
+        compare(apps, old.apps, noun: "")
+        // Browser entries also differ by icon and launcher, which live outside AppEntry.
+        let oldBrowsers = Dictionary(old.browsers.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        compare(browsers.map(\.app), old.browsers.map(\.app), noun: "browser ")
+        for browser in browsers {
+            if let before = oldBrowsers[browser.id], before.app == browser.app, before != browser {
+                lines.append("changes browser \(browser.name)")
+            }
+        }
+        if settings != old.settings { lines.append("changes settings") }
+        return lines
     }
 }
 
@@ -470,4 +550,9 @@ private struct EntryReader {
             warn("unknown key '\(key)', ignored")
         }
     }
+}
+
+// Readable wherever an error is shown through `localizedDescription`.
+extension ManifestError: LocalizedError {
+    public var errorDescription: String? { description }
 }

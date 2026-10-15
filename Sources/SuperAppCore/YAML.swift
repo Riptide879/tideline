@@ -654,3 +654,7 @@ extension String {
         return String(s)
     }
 }
+
+extension YAMLError: LocalizedError {
+    public var errorDescription: String? { description }
+}

@@ -51,7 +51,7 @@ enum LauncherBuilder {
         }
         let destination = folder.appendingPathComponent(launcherName(for: browserName))
         if FileManager.default.fileExists(atPath: destination.path) {
-            let existingID = Bundle(url: destination)?.bundleIdentifier
+            let existingID = AppLocator.bundleIdentifier(of: destination)
             guard let existingID, existingID.hasPrefix(bundlePrefix) || existingID.hasPrefix(legacyPrefix) else {
                 throw LauncherError.occupied(destination, existingID)
             }

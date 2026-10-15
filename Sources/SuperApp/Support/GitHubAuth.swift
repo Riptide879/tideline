@@ -1,5 +1,6 @@
 import Foundation
 import Security
+import SuperAppCore
 
 /// Credentials for reading a private manifest repository.
 ///
@@ -23,7 +24,7 @@ enum GitHubAuth {
         }
     }
 
-    static let allowedHosts: Set<String> = ["raw.githubusercontent.com", "api.github.com"]
+    static var allowedHosts: Set<String> { GitHubHosts.credentialHosts }
 
     private static let service = "com.gregg.superapp.github"
     private static let account = "token"
@@ -35,9 +36,7 @@ enum GitHubAuth {
         set { UserDefaults.standard.set(newValue, forKey: useCLIKey) }
     }
 
-    static func mayAuthorize(_ url: URL) -> Bool {
-        url.scheme?.lowercased() == "https" && allowedHosts.contains(url.host?.lowercased() ?? "")
-    }
+    static func mayAuthorize(_ url: URL) -> Bool { GitHubHosts.mayCarryCredential(url) }
 
     /// Adds `Authorization` when the request goes to GitHub and a token is
     /// available. Returns where the token came from, or nil if none was added.
@@ -60,14 +59,23 @@ enum GitHubAuth {
         ["/opt/homebrew/bin/gh", "/usr/local/bin/gh"].first { FileManager.default.isExecutableFile(atPath: $0) }
     }
 
-    /// The token `gh` holds for github.com, read fresh each time so a
-    /// `gh auth login` or logout takes effect on the next sync.
+    /// The token `gh` holds for github.com. Reading it means running `gh`,
+    /// so the answer is kept for two minutes: a sync with three icons asks
+    /// once, not four times, and a `gh auth login` or logout still takes
+    /// effect within minutes.
     static func cliToken() async -> String? {
-        guard let gh = cliExecutable,
-              let result = try? await ProcessRunner.run(gh, ["auth", "token", "--hostname", "github.com"], check: false),
-              result.succeeded else { return nil }
-        let token = result.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
-        return token.isEmpty ? nil : token
+        await CLITokenCache.shared.token {
+            guard let gh = cliExecutable,
+                  let result = try? await ProcessRunner.run(gh, ["auth", "token", "--hostname", "github.com"], check: false),
+                  result.succeeded else { return nil }
+            let token = result.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
+            return token.isEmpty ? nil : token
+        }
+    }
+
+    /// After a credential setting changes, so the next request rereads it.
+    static func forgetCachedToken() async {
+        await CLITokenCache.shared.clear()
     }
 
     // MARK: Keychain
@@ -110,4 +118,19 @@ enum GitHubAuth {
             kSecAttrAccount as String: account,
         ]
     }
+}
+
+private actor CLITokenCache {
+    static let shared = CLITokenCache()
+    private var value: (token: String?, read: Date)?
+    private let lifetime: TimeInterval = 120
+
+    func token(read: () async -> String?) async -> String? {
+        if let value, Date().timeIntervalSince(value.read) < lifetime { return value.token }
+        let token = await read()
+        value = (token, Date())
+        return token
+    }
+
+    func clear() { value = nil }
 }

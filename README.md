@@ -84,8 +84,54 @@ apps:
 
 Sources are tried in the order written: `github:` (the newest release, with an
 optional `asset:` glob and `tag:` pin), `url:` (a fixed https download, with an
-optional `sha256:` pin), and `brew:` (a Homebrew cask). `.dmg`, `.zip`,
-`.tar.gz` and `.pkg` all install.
+optional `sha256:` pin), `brew:` (a Homebrew cask) and `mas:` (a Mac App Store
+app, by the number in its apps.apple.com link). `.dmg`, `.zip`, `.tar.gz` and
+`.pkg` all install.
+
+### Mac App Store apps
+
+```yaml
+  - name: WireGuard
+    bundle_id: com.wireguard.macos
+    mas: 1451685025
+```
+
+The App Store only installs from its own window, signed in to your Apple
+Account, so SuperApp cannot install these unattended. A missing one shows
+**Get in App Store**, which opens its page so installing takes one click on
+**Get**. You get one notification when it goes missing, not one per launch.
+App Store apps need no `team_id`, since Apple signs and delivers them. With the
+[`mas`](https://github.com/mas-cli/mas) tool installed, right-click the row
+for **Install with mas in Terminal**; `mas` asks for an administrator
+password there.
+
+### Adding apps without writing YAML
+
+**Add Apps…** (in Settings → Apps, the menu-bar menu, or
+`superapp://catalog/<search terms>`) searches the Mac App Store and Homebrew's
+catalog of about 7,000 apps together. Click **Add…** on a result to:
+
+- choose **Apps** or **Browsers**, whether it installs automatically, and
+  whether it opens once installed
+- see how SuperApp will detect it (its bundle ID, from the App Store,
+  Homebrew's uninstall rules, or the copy already on this Mac) and whether it
+  is pinned to a signing team
+- preview the exact YAML, then **Add & Commit**
+
+For a Homebrew app that also publishes GitHub releases, the entry gets a
+`github:` source ahead of `brew:`, so SuperApp's own checks run on the
+download. When the app is already installed here, its real bundle ID and
+signing team are used, so it can install unattended on your other Macs.
+
+In the Apps list, right-click a row for:
+
+- **Pin Team…**: pins an installed, unpinned app to the team that signed this
+  Mac's copy, so it can install unattended.
+- **Remove from Manifest…**: removes the entry for every Mac. It does not
+  uninstall anything.
+
+Homebrew's catalog is cached in `~/Library/Application Support/SuperApp/Catalog`
+and refreshed daily, about 2 MB per download.
 
 ### Where it is read from
 
@@ -96,7 +142,9 @@ https://raw.githubusercontent.com/Riptide879/superapp/main/manifest.yaml
 ```
 
 That is this repository's `main` branch, so every Mac running SuperApp picks up
-edits on its next sync. Until the source can be reached, SuperApp uses the copy
+edits on its next sync. For a file on GitHub, SuperApp reads it through the
+contents API rather than the raw host, which caches for five minutes and
+could otherwise hand back the old file just after a change. Until the source can be reached, SuperApp uses the copy
 bundled into the app, which is this file at build time.
 
 ### Private repositories
@@ -120,8 +168,42 @@ GitHub answers a private file fetched without a token with a 404, so a 404 in
 Settings → Apps usually means "not signed in" rather than "not there".
 
 **Settings → Apps** changes the source. It takes any https URL, or a local file
-(point it at your clone while editing, then switch back). **Edit Manifest on
-GitHub** opens the file in GitHub's editor.
+(point it at your clone while editing, then switch back).
+
+### Editing it in SuperApp
+
+**Edit Manifest…** (in Settings → Apps, the menu-bar menu, or
+`superapp://manifest`) opens the manifest in an editor:
+
+- It checks the YAML as you type. A syntax error names its line (click it to
+  jump there), and the status bar sums up what your edit changes ("adds Brave,
+  removes Opera").
+- **Commit** saves to GitHub as a commit on the source's branch, with a message
+  you can edit. **Save** writes a local file in place. Either way SuperApp
+  applies the new list at once, and every other Mac picks it up on its next
+  sync.
+- Right-click any row in the Apps list and choose **Edit in Manifest…** to jump
+  to that entry.
+
+SuperApp only saves on top of the version you opened. If someone changed the
+file on GitHub in the meantime, it refuses, and offers to copy your edits to
+the clipboard and reload. It never saves YAML that does not parse. Committing
+needs a credential that can push: the `gh` login can; a fine-grained token
+needs **Contents: Read and write**.
+
+A save made here is a commit your local clone does not have yet, so
+`git pull` before pushing from the clone.
+
+### Hiding rows
+
+Hover over a row in the Apps list and click the eye, or right-click it and
+choose **Hide on This Mac**. The Browsers section's **Show** menu hides every
+browser this Mac does not have in one go. **Show N hidden** at the bottom
+brings them back.
+
+Hiding only affects what this Mac shows. Hidden rows leave the list, the menu
+and the badge, and **Install All Missing** skips them. The manifest still
+decides what installs on its own; to stop that, edit the entry.
 
 SuperApp re-reads the manifest on launch, every `sync_interval_hours` (default
 6), after the Mac wakes, and on **Sync Now**. It sends an ETag, so an unchanged
@@ -217,6 +299,8 @@ rebuilds that browser's launcher if one exists.
 | `superapp://browser/<bundle id or manifest id>` | Makes that browser the default |
 | `superapp://capture` | Starts a region capture |
 | `superapp://sync` | Re-reads the manifest |
+| `superapp://manifest` | Opens the manifest editor |
+| `superapp://catalog/<terms>` | Opens Add Apps, optionally searching |
 | `superapp://settings/<general\|capture\|gestures\|browsers\|apps>` | Opens Settings |
 
 The same links work from Raycast, Shortcuts or `open superapp://browser/safari`.
@@ -232,6 +316,10 @@ B=build/SuperApp.app/Contents/MacOS/SuperApp
 
 $B --plan [manifest.yaml]
 $B --fetch [url]
+$B --edit-check [url]
+$B --save-manifest edited.yaml [url] [--sha <blob sha>]
+$B --add-mas 1451685025 [more IDs or apps.apple.com links]
+$B --catalog <search terms>
 $B --install-to /tmp/test-apps thaw [manifest.yaml]
 $B --build-launcher /tmp/launchers com.brave.Browser Brave [icon.png]
 ```
@@ -242,6 +330,12 @@ $B --build-launcher /tmp/launchers com.brave.Browser Brave [icon.png]
 - `--fetch` reads the configured manifest source (or `url`) the way a sync
   does, credentials included, and reports the status, which credential was
   used, and what parsed. It writes nothing.
+- `--edit-check` reports what the editor would see: where a save goes, the
+  file's current version, whether this Mac's credential may write, and whether
+  the file parses. `--save-manifest` saves a file there, as the editor does.
+- `--add-mas` adds App Store apps to the manifest in one change, skipping any
+  already listed. `--catalog` prints what Add Apps finds and the entry each
+  result would add.
 - `--install-to` runs the real download → unpack → verify pipeline, but places
   the app in a scratch folder and leaves Launch Services alone. Homebrew sources
   are skipped.

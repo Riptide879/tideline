@@ -30,7 +30,7 @@ enum DefaultBrowser {
         guard let url = NSWorkspace.shared.urlForApplication(toOpen: URL(string: "https://example.com")!) else {
             return nil
         }
-        return Bundle(url: url)?.bundleIdentifier
+        return AppLocator.bundleIdentifier(of: url)
     }
 
     static func isDefault(_ bundleID: String) -> Bool {
@@ -61,11 +61,16 @@ enum DefaultBrowser {
             .map { FileManager.default.displayName(atPath: $0.path) }
             .map { $0.hasSuffix(".app") ? String($0.dropLast(4)) : $0 }
         let attempts = Int(timeout * 1_000_000_000 / Double(pollInterval))
+        // Launch Services may already report the new browser while the
+        // confirmation dialog is still appearing; returning then would leave
+        // the dialog unpressed. Only a change that holds with no dialog in
+        // sight for a few polls counts as made without asking.
+        var quietPolls = 0
         for attempt in 0..<attempts {
             // Scanning every app is the fallback, so only do it once a second.
             if pressUseButton(naming: appName, scanAllApps: attempt % 4 == 3) { return .confirmed }
-            // Some macOS versions apply the change without asking.
-            if isDefault(bundleID) { return .confirmed }
+            quietPolls = isDefault(bundleID) ? quietPolls + 1 : 0
+            if quietPolls >= 4 { return .confirmed }
             try? await Task.sleep(nanoseconds: pollInterval)
         }
         return isDefault(bundleID) ? .confirmed : .notConfirmed

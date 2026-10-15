@@ -30,6 +30,9 @@
 #                        e.g. "Thaw_*.zip"; optional `tag:` pins a release.
 #   url: https://...     A fixed download. Optional `sha256:` pins its contents.
 #   brew: cask-name      `brew install --cask`, when Homebrew is installed.
+#   mas: 1451685025      Mac App Store app (the number in its apps.apple.com link).
+#                        SuperApp shows "Get in App Store" when it is missing; the
+#                        App Store only installs from its own window. No team_id needed.
 #
 # Write them straight on the entry, or as a `sources:` list when one kind appears
 # twice:

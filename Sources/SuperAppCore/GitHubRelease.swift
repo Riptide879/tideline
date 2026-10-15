@@ -34,7 +34,9 @@ public struct GitHubRelease: Decodable, Equatable {
 
     /// The API endpoint for the newest release, or for one tag.
     public static func apiURL(repo: String, tag: String?) -> URL {
-        let path = tag.map { "tags/\($0.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? $0)" } ?? "latest"
+        // A tag such as release/1.0 is one segment, so its slash is escaped.
+        let segment = CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "/"))
+        let path = tag.map { "tags/\($0.addingPercentEncoding(withAllowedCharacters: segment) ?? $0)" } ?? "latest"
         return URL(string: "https://api.github.com/repos/\(repo)/releases/\(path)")!
     }
 }

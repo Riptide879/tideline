@@ -29,7 +29,7 @@ enum AppLocator {
             let expanded = (path as NSString).expandingTildeInPath
             if FileManager.default.fileExists(atPath: expanded) {
                 let url = URL(fileURLWithPath: expanded)
-                return describe(url, bundleID: Bundle(url: url)?.bundleIdentifier)
+                return describe(url, bundleID: bundleIdentifier(of: url))
             }
         }
         return nil
@@ -46,7 +46,7 @@ enum AppLocator {
             guard let items = try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) else { return }
             for item in items where !item.lastPathComponent.hasPrefix(".") {
                 if item.pathExtension == "app" {
-                    if let id = Bundle(url: item)?.bundleIdentifier?.lowercased(), index[id] == nil { index[id] = item }
+                    if let id = bundleIdentifier(of: item)?.lowercased(), index[id] == nil { index[id] = item }
                 } else if depth == 0, (try? item.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
                     visit(item, depth: 1)
                 }
@@ -56,8 +56,19 @@ enum AppLocator {
         return index
     }
 
+    /// Straight from Info.plist. `Bundle(url:)` caches each path for the
+    /// life of the process, so an app updated in place would keep reporting
+    /// the version it had when SuperApp first looked.
+    static func info(of url: URL) -> [String: Any]? {
+        NSDictionary(contentsOf: url.appendingPathComponent("Contents/Info.plist")) as? [String: Any]
+    }
+
+    static func bundleIdentifier(of url: URL) -> String? {
+        info(of: url)?["CFBundleIdentifier"] as? String
+    }
+
     static func version(of url: URL) -> String? {
-        let info = Bundle(url: url)?.infoDictionary
+        let info = info(of: url)
         return info?["CFBundleShortVersionString"] as? String ?? info?["CFBundleVersion"] as? String
     }
 

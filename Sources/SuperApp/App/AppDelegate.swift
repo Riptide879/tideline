@@ -13,7 +13,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private var statusMenu: StatusMenu?
     private var settingsWindow: SettingsWindowController?
+    private var manifestEditor: ManifestEditorWindowController?
+    private var catalog: CatalogWindowController?
     private var cancellables: Set<AnyCancellable> = []
+    /// Links that arrive while SuperApp is still starting (a launcher that
+    /// launched it, say) wait until the manifest is loaded and modules are up.
+    private var modulesReady = false
+    private var pendingLinks: [URL] = []
     private static let onboardedKey = "app.onboarded"
 
     func applicationWillFinishLaunching(_ notification: Notification) {
@@ -44,6 +50,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Task {
             if quitting { await waitForStandaloneAppsToQuit() }
             applyModules()
+            modulesReady = true
+            pendingLinks.forEach(handleLink)
+            pendingLinks = []
             if !UserDefaults.standard.bool(forKey: Self.onboardedKey) {
                 UserDefaults.standard.set(true, forKey: Self.onboardedKey)
                 showSettings(tab: .general)
@@ -73,9 +82,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         apps.onManifestChanged = { [weak self] manifest, base in
             self?.browsers.update(manifest: manifest, source: base)
         }
-        apps.$rows
+        apps.onSynced = { [weak self] in
+            guard let self else { return }
+            Task { await self.browsers.refreshManifestIcons() }
+        }
+        // Hiding a row changes the badge as much as an install does.
+        apps.$rows.map { _ in () }
+            .merge(with: apps.$hiddenIDs.map { _ in () })
             .receive(on: RunLoop.main)
-            .sink { [weak self] _ in self?.statusMenu?.updateBadge() }
+            .sink { [weak self] in self?.statusMenu?.updateBadge() }
             .store(in: &cancellables)
 
         NotificationCenter.default.addObserver(forName: AppSettings.didChangeModules, object: nil, queue: .main) { [weak self] _ in
@@ -117,12 +132,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: Links
 
     /// `superapp://browser/<bundle id>` switches the default browser (what the
-    /// launchers open); `capture`, `sync` and `settings` do what they say.
+    /// launchers open); `capture`, `sync`, `manifest` (the editor), `catalog`
+    /// (Add Apps) and `settings` do what they say.
     /// Installing is deliberately not reachable from a link: a web page can
     /// open one.
     @objc private func handleURLEvent(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
+        // Read the link now: the event is only good while this handler runs.
         guard let text = event.paramDescriptor(forKeyword: keyDirectObject)?.stringValue,
               let url = URL(string: text), url.scheme?.lowercased() == "superapp" else { return }
+        guard modulesReady else {
+            pendingLinks.append(url)
+            return
+        }
+        handleLink(url)
+    }
+
+    private func handleLink(_ url: URL) {
+        let text = url.absoluteString
         let target = url.pathComponents.filter { $0 != "/" }.first
 
         switch url.host?.lowercased() {
@@ -134,6 +160,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             capture.beginCapture()
         case "sync":
             Task { await apps.sync() }
+        case "manifest":
+            showManifestEditor()
+        case "catalog":
+            // superapp://catalog/<search terms> opens with a search filled in.
+            showCatalog(query: target)
         case "settings":
             showSettings(tab: target.flatMap(SettingsRouter.Tab.init(rawValue:)) ?? .general)
         default:
@@ -150,6 +181,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         settingsWindow?.showWindow(nil)
         settingsWindow?.window?.makeKeyAndOrderFront(nil)
     }
+
+    /// Opens the manifest editor, optionally at one entry (`apps/<id>` or
+    /// `browsers/<id>`).
+    func showManifestEditor(entry: String? = nil) {
+        if manifestEditor == nil { manifestEditor = ManifestEditorWindowController(apps: apps) }
+        manifestEditor?.show(entry: entry)
+    }
+
+    /// The Add Apps window: search the App Store and Homebrew.
+    func showCatalog(query: String? = nil) {
+        if catalog == nil { catalog = CatalogWindowController(apps: apps) }
+        catalog?.show(query: query)
+    }
+
+    static var shared: AppDelegate? { NSApp.delegate as? AppDelegate }
 
     /// The hotkey changed in Settings.
     func captureShortcutChanged() {

@@ -27,6 +27,8 @@ enum InstallFailure: LocalizedError {
     case needsApproval(String)
     /// A Homebrew cask that wants sudo, which only works in a terminal.
     case needsTerminal(command: String)
+    /// Only the App Store can install it.
+    case needsAppStore(Int)
     case cancelled
     case noSources
     case homebrewMissing
@@ -38,12 +40,14 @@ enum InstallFailure: LocalizedError {
     case rejectedByGatekeeper(String)
     case badSignature(String)
     case alreadyExists(String)
+    case notUpdated(String)
     case allSourcesFailed([String])
 
     var errorDescription: String? {
         switch self {
         case let .needsApproval(reason): return reason
         case let .needsTerminal(command): return "Homebrew needs a password for this one. Run `\(command)` in Terminal."
+        case .needsAppStore: return "Get it from the App Store."
         case .cancelled: return "Cancelled."
         case .noSources: return "The manifest gives no way to install this."
         case .homebrewMissing: return "Homebrew is not installed."
@@ -61,6 +65,7 @@ enum InstallFailure: LocalizedError {
         case let .rejectedByGatekeeper(detail): return "Gatekeeper rejected it (\(detail)). Not installed."
         case let .badSignature(detail): return "Its code signature does not verify (\(detail)). Not installed."
         case let .alreadyExists(path): return "\(path) already exists and is a different app."
+        case let .notUpdated(detail): return detail
         case let .allSourcesFailed(errors): return errors.joined(separator: "\n")
         }
     }
@@ -112,7 +117,7 @@ struct Installer {
                 return try await install(from: source)
             } catch let failure as InstallFailure {
                 switch failure {
-                case .needsApproval, .needsTerminal:
+                case .needsApproval, .needsTerminal, .needsAppStore:
                     // Another source might manage without a password.
                     approvalNeeded = approvalNeeded ?? failure
                 case .cancelled:
@@ -145,10 +150,16 @@ struct Installer {
                 throw InstallFailure.assetNotFound(repo: repo, pattern: pattern, available: release.assets.map(\.name))
             }
             Log.apps.info("\(entry.name, privacy: .public): \(repo, privacy: .public) \(release.tagName, privacy: .public) → \(asset.name, privacy: .public)")
+            try requireApprovalIfPackage(asset.name)
             return try await installDownload(asset.browserDownloadURL, fileName: asset.name, sha256: nil, source: source)
 
         case let .url(url, sha256):
+            try requireApprovalIfPackage(url.lastPathComponent)
             return try await installDownload(url, fileName: nil, sha256: sha256, source: source)
+
+        case let .mas(id):
+            // The App Store installs only from its own window, signed in.
+            throw InstallFailure.needsAppStore(id)
 
         case let .brew(cask):
             guard isRealInstall else {
@@ -159,24 +170,16 @@ struct Installer {
     }
 
     private func fetchRelease(repo: String, tag: String?) async throws -> GitHubRelease {
-        var request = URLRequest(url: GitHubRelease.apiURL(repo: repo, tag: tag), timeoutInterval: 30)
-        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-        request.setValue("SuperApp", forHTTPHeaderField: "User-Agent")
-        // Signed-in API calls get 5,000 an hour instead of 60, and can see
-        // private repositories. Release downloads themselves carry no token.
-        await GitHubAuth.authorize(&request)
-        let (data, response) = try await URLSession.shared.data(for: request)
-        if let http = response as? HTTPURLResponse, http.statusCode != 200 {
-            if http.statusCode == 403 || http.statusCode == 429 {
-                throw URLError(.resourceUnavailable, userInfo: [
-                    NSLocalizedDescriptionKey: "GitHub's API rate limit was hit; it resets within the hour.",
-                ])
-            }
-            throw URLError(.badServerResponse, userInfo: [
-                NSLocalizedDescriptionKey: "GitHub answered HTTP \(http.statusCode) for \(repo)\(tag.map { " tag \($0)" } ?? "").",
-            ])
-        }
-        return try JSONDecoder().decode(GitHubRelease.self, from: data)
+        try await GitHubReleases.fetch(repo: repo, tag: tag)
+    }
+
+    /// A package needs an administrator password, which only a click may
+    /// ask for. Its file name says so before anything is downloaded, so an
+    /// unattended run stops here instead of fetching it to find out.
+    private func requireApprovalIfPackage(_ fileName: String) throws {
+        let name = fileName.lowercased()
+        guard !allowAdminPrompt || !isRealInstall, name.hasSuffix(".pkg") || name.hasSuffix(".mpkg") else { return }
+        throw InstallFailure.needsApproval("\(fileName) is an installer package, which needs your password. Click Install.")
     }
 
     private func installDownload(_ url: URL, fileName: String?, sha256: String?,
@@ -226,19 +229,40 @@ struct Installer {
     private func installWithHomebrew(cask: String, source: InstallSource) async throws -> InstallReport {
         guard let brew = Homebrew.executable else { throw InstallFailure.homebrewMissing }
         await report(.resolving("Homebrew cask \(cask)"))
+        // What was there before Homebrew ran. Only a copy Homebrew has just
+        // put on the Mac may be removed for failing SuperApp's checks; an app
+        // you already had is never touched.
+        let before = AppLocator.find(entry)
+        let managed = try await ProcessRunner.run(brew, ["list", "--cask", cask],
+                                                  environment: Homebrew.environment, check: false).succeeded
+
+        // `brew install` on a cask Homebrew already has is a successful no-op,
+        // so an update has to say `upgrade`; a copy Homebrew did not install
+        // is replaced with `--force`.
+        let arguments: [String]
+        if replaceExisting && managed {
+            arguments = ["upgrade", "--cask", cask]
+        } else if replaceExisting && before != nil {
+            arguments = ["install", "--cask", "--force", cask]
+        } else {
+            arguments = ["install", "--cask", cask]
+        }
+        let command = "brew " + arguments.joined(separator: " ")
         await report(.installing)
-        let result = try await ProcessRunner.run(brew, ["install", "--cask", cask],
-                                                 environment: Homebrew.environment, check: false)
+        let result = try await ProcessRunner.run(brew, arguments, environment: Homebrew.environment, check: false)
         guard result.succeeded else {
             let output = result.output.lowercased()
             if output.contains("sudo") || output.contains("password") || output.contains("terminal is required") {
-                throw InstallFailure.needsTerminal(command: "brew install --cask \(cask)")
+                throw InstallFailure.needsTerminal(command: command)
             }
-            throw ProcessError(command: "brew install --cask \(cask)", result: result)
+            throw ProcessError(command: command, result: result)
         }
 
         guard let installed = AppLocator.find(entry) else {
             throw InstallFailure.nothingInstallable("brew installed \(cask), but no app with \(entry.bundleIDs.joined(separator: " or "))")
+        }
+        if let minimum = entry.minVersion, let version = installed.version, !Versions.isAtLeast(version, minimum) {
+            throw InstallFailure.notUpdated("Homebrew's newest \(entry.name) is \(version), still older than \(minimum).")
         }
         let url = URL(fileURLWithPath: installed.path)
         // Homebrew checks its own hash; the signing policy is still ours.
@@ -246,7 +270,7 @@ struct Installer {
         do {
             try await Verification.check(app: url, for: entry)
         } catch {
-            try? FileManager.default.trashItem(at: url, resultingItemURL: nil)
+            if before == nil { try? FileManager.default.trashItem(at: url, resultingItemURL: nil) }
             throw error
         }
         return InstallReport(url: url, version: installed.version, source: source)
@@ -260,25 +284,35 @@ struct Installer {
         let fm = FileManager.default
 
         if fm.fileExists(atPath: destination.path) {
-            let existingID = Bundle(url: destination)?.bundleIdentifier?.lowercased()
+            let existingID = AppLocator.bundleIdentifier(of: destination)?.lowercased()
             let ours = existingID.map { id in entry.bundleIDs.contains { $0.lowercased() == id } } ?? false
             guard ours else { throw InstallFailure.alreadyExists(destination.path) }
             guard replaceExisting else { throw InstallFailure.alreadyExists(destination.path) }
             await quitRunningCopies()
         }
 
+        // Copy beside the destination first, under a hidden name, and only
+        // then take the old copy away: a failed or interrupted copy leaves
+        // the app you had where it was.
+        let staging = folder.appendingPathComponent(".\(app.deletingPathExtension().lastPathComponent)-superapp-\(UUID().uuidString.prefix(8)).app")
+        let replacing = fm.fileExists(atPath: destination.path)
         if fm.isWritableFile(atPath: folder.path) {
-            if fm.fileExists(atPath: destination.path) {
-                try fm.trashItem(at: destination, resultingItemURL: nil)
+            do {
+                try await ProcessRunner.run("/usr/bin/ditto", [app.path, staging.path])
+                if replacing { try fm.trashItem(at: destination, resultingItemURL: nil) }
+                try fm.moveItem(at: staging, to: destination)
+            } catch {
+                try? fm.removeItem(at: staging)
+                throw error
             }
-            try await ProcessRunner.run("/usr/bin/ditto", [app.path, destination.path])
         } else {
             guard allowAdminPrompt else {
                 throw InstallFailure.needsApproval("/Applications is not writable by this account, so installing needs your password. Click Install.")
             }
             await report(.waitingForPassword)
-            var commands = [["/usr/bin/ditto", app.path, destination.path]]
-            if fm.fileExists(atPath: destination.path) { commands.insert(["/bin/rm", "-rf", destination.path], at: 0) }
+            var commands = [["/usr/bin/ditto", app.path, staging.path]]
+            if replacing { commands.append(["/bin/rm", "-rf", destination.path]) }
+            commands.append(["/bin/mv", staging.path, destination.path])
             try await Privileged.run(commands: commands, prompt: "SuperApp wants to install \(entry.name).")
         }
 
@@ -303,6 +337,32 @@ struct Installer {
         var hasher = SHA256()
         while let chunk = try handle.read(upToCount: 1 << 20), !chunk.isEmpty { hasher.update(data: chunk) }
         return hasher.finalize().map { String(format: "%02x", $0) }.joined()
+    }
+}
+
+// MARK: - GitHub releases
+
+/// The one place a release is looked up, for installs and for `--plan`.
+enum GitHubReleases {
+    static func fetch(repo: String, tag: String?) async throws -> GitHubRelease {
+        var request = URLRequest(url: GitHubRelease.apiURL(repo: repo, tag: tag), timeoutInterval: 30)
+        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        request.setValue("SuperApp", forHTTPHeaderField: "User-Agent")
+        // Signed-in API calls get 5,000 an hour instead of 60, and can see
+        // private repositories. Release downloads themselves carry no token.
+        let signedIn = await GitHubAuth.authorize(&request) != nil
+        let (data, response) = try await URLSession.shared.data(for: request)
+        if let http = response as? HTTPURLResponse, http.statusCode != 200 {
+            if http.value(forHTTPHeaderField: "x-ratelimit-remaining") == "0" || http.statusCode == 429 {
+                throw URLError(.resourceUnavailable, userInfo: [
+                    NSLocalizedDescriptionKey: "GitHub's API limit was reached" + (signedIn ? "." : " (60 an hour signed out; `gh auth login` raises it)."),
+                ])
+            }
+            throw URLError(.badServerResponse, userInfo: [
+                NSLocalizedDescriptionKey: "GitHub answered HTTP \(http.statusCode) for \(repo)\(tag.map { " tag \($0)" } ?? "").",
+            ])
+        }
+        return try JSONDecoder().decode(GitHubRelease.self, from: data)
     }
 }
 
@@ -417,7 +477,7 @@ struct Staging {
             }
         }
         let ids = Set(entry.bundleIDs.map { $0.lowercased() })
-        if let match = apps.first(where: { Bundle(url: $0)?.bundleIdentifier.map { ids.contains($0.lowercased()) } ?? false }) {
+        if let match = apps.first(where: { AppLocator.bundleIdentifier(of: $0).map { ids.contains($0.lowercased()) } ?? false }) {
             return .app(match)
         }
         if apps.count == 1 { return .app(apps[0]) }
@@ -430,12 +490,33 @@ struct Staging {
     }
 }
 
+// MARK: - Code signatures
+
+/// Who signed an app, as `codesign` reports it.
+enum CodeSignature {
+    struct Info {
+        let teamID: String?
+        /// The leaf certificate, e.g. "Developer ID Application: Ryan Hanson (XSYZ3E4B7D)".
+        let authority: String?
+    }
+
+    static func info(of app: URL) async -> Info {
+        let result = try? await ProcessRunner.run("/usr/bin/codesign", ["-dv", "--verbose=2", app.path], check: false)
+        let lines = result?.output.split(separator: "\n").map(String.init) ?? []
+        func value(_ key: String) -> String? {
+            lines.first { $0.hasPrefix(key + "=") }.map { String($0.dropFirst(key.count + 1)) }
+        }
+        let team = value("TeamIdentifier").flatMap { $0 == "not set" ? nil : $0 }
+        return Info(teamID: team, authority: value("Authority"))
+    }
+}
+
 // MARK: - Verification
 
 enum Verification {
     static func check(app: URL, for entry: AppEntry) async throws {
         if !entry.bundleIDs.isEmpty {
-            let found = Bundle(url: app)?.bundleIdentifier
+            let found = AppLocator.bundleIdentifier(of: app)
             guard let found, entry.bundleIDs.contains(where: { $0.caseInsensitiveCompare(found) == .orderedSame }) else {
                 throw InstallFailure.wrongBundleID(found: found, expected: entry.bundleIDs)
             }
@@ -445,10 +526,7 @@ enum Verification {
         guard verify.succeeded else { throw InstallFailure.badSignature(firstLine(verify.output)) }
 
         if let expected = entry.teamID {
-            let details = try await ProcessRunner.run("/usr/bin/codesign", ["-dv", "--verbose=2", app.path], check: false)
-            let team = details.output.split(separator: "\n")
-                .first { $0.hasPrefix("TeamIdentifier=") }
-                .map { String($0.dropFirst("TeamIdentifier=".count)) }
+            let team = await CodeSignature.info(of: app).teamID
             guard team == expected else { throw InstallFailure.wrongTeam(found: team, expected: expected) }
         }
 

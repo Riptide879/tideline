@@ -10,6 +10,7 @@ struct AppsTab: View {
     @State private var autoInstall = AppsSettings.shared.autoInstall
     @State private var interval = AppsSettings.shared.syncIntervalHours ?? 0
     @State private var showIssues = false
+    @State private var showHidden = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -17,11 +18,13 @@ struct AppsTab: View {
             Divider()
             List {
                 Section("Apps") {
-                    ForEach(apps.appRows) { AppRowView(row: $0) }
+                    ForEach(shown(apps.appRows)) { AppRowView(row: $0) }
                 }
                 if !apps.browserRows.isEmpty {
-                    Section("Browsers") {
-                        ForEach(apps.browserRows) { AppRowView(row: $0) }
+                    Section {
+                        ForEach(shown(apps.browserRows)) { AppRowView(row: $0) }
+                    } header: {
+                        browsersHeader
                     }
                 }
             }
@@ -31,6 +34,30 @@ struct AppsTab: View {
         }
         .onAppear { apps.refreshInventory() }
         .overlay(alignment: .top) { DisabledBanner(module: .apps) }
+    }
+
+    private func shown(_ rows: [AppsModule.Row]) -> [AppsModule.Row] {
+        showHidden ? rows : rows.filter { !apps.isHidden($0) }
+    }
+
+    private var hiddenCount: Int { apps.rows.filter(apps.isHidden).count }
+
+    private var browsersHeader: some View {
+        HStack {
+            Text("Browsers")
+            Spacer()
+            Menu("Show") {
+                Button("Hide Browsers That Aren't Installed") {
+                    apps.setHidden(apps.uninstalledBrowserRows, true)
+                }
+                .disabled(apps.uninstalledBrowserRows.allSatisfy(apps.isHidden))
+                Button("Show All Browsers") { apps.setHidden(apps.browserRows, false) }
+                    .disabled(!apps.browserRows.contains(where: apps.isHidden))
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .font(.caption)
+        }
     }
 
     private var sourceBox: some View {
@@ -50,7 +77,7 @@ struct AppsTab: View {
                         applySource()
                     }
                     Divider()
-                    Button(editLabel, action: openForEditing)
+                    Button(openLabel, action: openExternally)
                         .disabled(AppsSettings.shared.manifestSource == nil)
                 } label: { Image(systemName: "ellipsis.circle") }
                     .menuStyle(.borderlessButton).fixedSize()
@@ -71,6 +98,10 @@ struct AppsTab: View {
                     .buttonStyle(.link)
                     .popover(isPresented: $showIssues) { issuesList }
                 }
+                Button("Add Apps…") { AppDelegate.shared?.showCatalog() }
+                    .disabled(AppsSettings.shared.manifestSource == nil)
+                Button("Edit Manifest…") { AppDelegate.shared?.showManifestEditor() }
+                    .disabled(AppsSettings.shared.manifestSource == nil)
                 Button("Sync Now") { Task { await apps.sync() } }
                     .disabled(store.isSyncing)
             }
@@ -125,6 +156,11 @@ struct AppsTab: View {
         return HStack {
             Text("\(summary.installed) of \(summary.total) apps installed")
                 .foregroundStyle(.secondary)
+            if hiddenCount > 0 {
+                Toggle("Show \(hiddenCount) hidden", isOn: $showHidden)
+                    .toggleStyle(.checkbox)
+                    .help("Hidden rows are only hidden on this Mac; the manifest still decides what installs.")
+            }
             Spacer()
             Button("Show Install Log") {
                 if FileManager.default.fileExists(atPath: Paths.installLog.path) {
@@ -140,9 +176,9 @@ struct AppsTab: View {
         .padding(10)
     }
 
-    private var editLabel: String {
-        guard let source = AppsSettings.shared.manifestSource else { return "Edit Manifest" }
-        return source.isFileURL ? "Open Manifest File" : "Edit Manifest on GitHub"
+    private var openLabel: String {
+        guard let source = AppsSettings.shared.manifestSource else { return "Open Manifest" }
+        return source.isFileURL ? "Open in Default Editor" : "Open on GitHub"
     }
 
     private func applySource() {
@@ -163,7 +199,7 @@ struct AppsTab: View {
         applySource()
     }
 
-    private func openForEditing() {
+    private func openExternally() {
         guard let source = AppsSettings.shared.manifestSource else { return }
         if source.isFileURL {
             NSWorkspace.shared.open(source)
@@ -180,6 +216,20 @@ struct AppsTab: View {
 private struct AppRowView: View {
     let row: AppsModule.Row
     @EnvironmentObject private var apps: AppsModule
+    @State private var hovering = false
+    @State private var confirmRemove = false
+    @State private var pinOffer: CodeSignature.Info?
+    @State private var working = false
+    @State private var actionError: String?
+
+    private var hidden: Bool { apps.isHidden(row) }
+    private var entryKey: String { AppsModule.entryKey(row) }
+
+    /// Installed, unpinned, and not from the App Store: pinning lets it
+    /// reinstall unattended on other Macs.
+    private var canPinTeam: Bool {
+        row.entry.teamID == nil && !row.entry.isAppStoreOnly && row.state.installedPath != nil
+    }
 
     var body: some View {
         HStack(spacing: 12) {
@@ -187,22 +237,74 @@ private struct AppRowView: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(row.entry.name).font(.body.weight(.medium))
+                    if hidden { Badge("Hidden", color: .secondary) }
                     if !row.entry.autoInstall { Badge("Optional", color: .gray) }
-                    if row.entry.teamID == nil { Badge("No team pin", color: .orange) }
+                    if row.entry.isAppStoreOnly {
+                        Badge("App Store", color: .blue)
+                    } else if row.entry.teamID == nil {
+                        if canPinTeam {
+                            Button { offerPin() } label: { Badge("No team pin · Pin…", color: .orange) }
+                                .buttonStyle(.plain)
+                                .help("Pin to the signing team of the copy installed here, so it can install unattended")
+                        } else {
+                            Badge("No team pin", color: .orange)
+                        }
+                    }
                 }
                 if let summary = row.entry.summary {
                     Text(summary).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
                 Text(row.entry.sources.map(\.description).joined(separator: " → "))
                     .font(.caption2).foregroundStyle(.tertiary).lineLimit(1)
+                if let actionError {
+                    Text(actionError).font(.caption).foregroundStyle(.red).lineLimit(2).textSelection(.enabled)
+                }
             }
             Spacer()
             AppStateLabel(state: row.state)
                 .frame(maxWidth: 260, alignment: .trailing)
             action
+            Button {
+                apps.setHidden([row], !hidden)
+            } label: {
+                Image(systemName: hidden ? "eye" : "eye.slash")
+            }
+            .buttonStyle(.borderless)
+            .help(hidden ? "Show in this list again" : "Hide from this list on this Mac")
+            .opacity(hovering || hidden ? 1 : 0)
         }
         .padding(.vertical, 3)
+        .opacity(hidden ? 0.5 : 1)
+        .disabled(working)
+        .alert("Remove \(row.entry.name) from the manifest?", isPresented: $confirmRemove) {
+            Button("Remove", role: .destructive) { perform { try await apps.removeFromManifest(row) } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Every Mac stops managing it after its next sync. Nothing is uninstalled, here or anywhere.")
+        }
+        .alert("Pin \(row.entry.name) to team \(pinOffer?.teamID ?? "")?", isPresented: Binding(
+            get: { pinOffer != nil }, set: { if !$0 { pinOffer = nil } }
+        )) {
+            Button("Pin") {
+                if let team = pinOffer?.teamID { perform { try await apps.pinTeam(row, to: team) } }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Signed by \(pinOffer?.authority ?? "an unknown certificate"). Pinned, it can install unattended on every Mac, and a download signed by anyone else is refused.")
+        }
+        .onHover { hovering = $0 }
         .contextMenu {
+            Button(hidden ? "Show in This List" : "Hide on This Mac") { apps.setHidden([row], !hidden) }
+            Button("Edit in Manifest…") { AppDelegate.shared?.showManifestEditor(entry: entryKey) }
+            if canPinTeam { Button("Pin Team…") { offerPin() } }
+            if row.entry.isAppStoreOnly {
+                Button("View in App Store") { apps.openInAppStore(row) }
+                if AppsModule.masExecutable != nil {
+                    Button("Install with mas in Terminal") { apps.installWithMas(row) }
+                }
+            }
+            Button("Remove from Manifest…", role: .destructive) { confirmRemove = true }
+            Divider()
             if let homepage = row.entry.homepage, let url = URL(string: homepage) {
                 Button("Open Homepage") { NSWorkspace.shared.open(url) }
             }
@@ -212,10 +314,26 @@ private struct AppRowView: View {
         }
     }
 
-    private var installedPath: String? {
-        switch row.state {
-        case let .installed(_, path), let .outdated(_, _, path): return path
-        default: return nil
+    private var installedPath: String? { row.state.installedPath }
+
+    private func offerPin() {
+        Task {
+            working = true
+            defer { working = false }
+            guard let info = await apps.installedSignature(row), info.teamID != nil else {
+                actionError = "The installed copy has no signing team to pin."
+                return
+            }
+            pinOffer = info
+        }
+    }
+
+    private func perform(_ work: @escaping () async throws -> Void) {
+        Task {
+            working = true
+            actionError = nil
+            defer { working = false }
+            do { try await work() } catch { actionError = error.localizedDescription }
         }
     }
 
@@ -231,7 +349,11 @@ private struct AppRowView: View {
     @ViewBuilder private var action: some View {
         switch row.state {
         case .missing, .optional, .needsApproval:
-            Button("Install") { apps.install(row) }
+            if row.entry.isAppStoreOnly {
+                Button("Get in App Store") { apps.openInAppStore(row) }
+            } else {
+                Button("Install") { apps.install(row) }
+            }
         case .failed:
             Button("Retry") { apps.install(row) }
         case .outdated:
@@ -255,7 +377,12 @@ struct AppStateLabel: View {
             switch state {
             case let .installed(version, _): return (version.map { "Installed \($0)" } ?? "Installed", .green)
             case let .outdated(version, required, _): return ("\(version ?? "?") is older than \(required)", .orange)
-            case let .missing(blocker): return (blocker.map { "Missing: \($0)" } ?? "Missing; installing soon", .orange)
+            case let .missing(blocker):
+                switch blocker {
+                case nil: return ("Missing; installing soon", .orange)
+                case .appStore?: return ("Not installed: get it from the App Store", .orange)
+                case let blocker?: return ("Missing: \(blocker.description)", blocker.needsAttention ? .orange : .secondary)
+                }
             case .optional: return ("Not installed", .secondary)
             case .queued: return ("Queued", .blue)
             case let .installing(phase): return (phase, .blue)
@@ -334,6 +461,7 @@ private struct GitHubAccessRow: View {
     private func changed() {
         hasSavedToken = GitHubAuth.savedToken() != nil
         Task {
+            await GitHubAuth.forgetCachedToken()
             await refresh()
             await apps.sync()
         }

@@ -199,12 +199,39 @@ final class SupportTests: XCTestCase {
 
     func testUnattendedInstallsNeedATeamID() {
         var entry = AppEntry(id: "x", name: "X", bundleIDs: ["com.x"], sources: [.brew(cask: "x")])
-        XCTAssertNotNil(Inventory.autoInstallBlocker(for: entry, autoInstallEnabled: true))
+        XCTAssertEqual(Inventory.autoInstallBlocker(for: entry, autoInstallEnabled: true), .noTeamPin)
         entry.teamID = "ABCDE12345"
         XCTAssertNil(Inventory.autoInstallBlocker(for: entry, autoInstallEnabled: true))
-        XCTAssertNotNil(Inventory.autoInstallBlocker(for: entry, autoInstallEnabled: false))
+        XCTAssertEqual(Inventory.autoInstallBlocker(for: entry, autoInstallEnabled: false), .turnedOff)
         entry.autoInstall = false
-        XCTAssertNotNil(Inventory.autoInstallBlocker(for: entry, autoInstallEnabled: true))
+        XCTAssertEqual(Inventory.autoInstallBlocker(for: entry, autoInstallEnabled: true), .optedOut)
+
+        // Switching automatic installs off is a choice, not a problem.
+        XCTAssertFalse(AutoInstallBlocker.turnedOff.needsAttention)
+        XCTAssertTrue(AutoInstallBlocker.noTeamPin.needsAttention)
+    }
+
+    func testAppStoreEntriesNeedNoTeamPin() throws {
+        let result = try Manifest.parse("""
+            apps:
+              - name: WireGuard
+                bundle_id: com.wireguard.macos
+                mas: 1451685025
+              - name: Windows App
+                bundle_id: com.microsoft.rdc.macos
+                mas: https://apps.apple.com/us/app/windows-app/id1295203466?mt=12
+            """)
+        XCTAssertEqual(result.issues, [])
+        let wireguard = result.manifest.apps[0]
+        XCTAssertEqual(wireguard.sources, [.mas(id: 1451685025)])
+        XCTAssertTrue(wireguard.isAppStoreOnly)
+        XCTAssertEqual(Inventory.autoInstallBlocker(for: wireguard, autoInstallEnabled: true), .appStore(id: 1451685025))
+        XCTAssertEqual(result.manifest.apps[1].sources, [.mas(id: 1295203466)])
+        XCTAssertEqual(InstallSource.appStoreURL(id: 1451685025).absoluteString, "macappstore://apps.apple.com/app/id1451685025")
+
+        let bad = try Manifest.parse("apps:\n  - name: X\n    bundle_id: com.x.y\n    mas: wireguard\n")
+        XCTAssertTrue(bad.manifest.apps.isEmpty)
+        XCTAssertTrue(bad.issues[0].message.contains("App Store ID"))
     }
 
     func testEphemeralLocations() {

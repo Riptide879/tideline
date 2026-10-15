@@ -72,6 +72,7 @@ final class BrowsersModule: ObservableObject {
     private var manifestBrowsers: [BrowserEntry] = []
     private var manifestSource: URL?
     private var iconCache: [String: NSImage] = [:]
+    private var lastRefresh: Date?
 
     init() {
         refresh()
@@ -83,7 +84,7 @@ final class BrowsersModule: ObservableObject {
         manifestBrowsers = manifest?.browsers ?? []
         manifestSource = source
         refresh()
-        Task { await fetchManifestIcons() }
+        Task { await refreshManifestIcons() }
     }
 
     func refresh() {
@@ -100,7 +101,7 @@ final class BrowsersModule: ObservableObject {
         if settings.showDiscovered {
             var discovered: [String: BrowserItem] = [:]
             for url in discoveredBrowserURLs() {
-                guard let bundle = Bundle(url: url), let bundleID = bundle.bundleIdentifier else { continue }
+                guard let bundleID = AppLocator.bundleIdentifier(of: url) else { continue }
                 let key = bundleID.lowercased()
                 guard !claimed.contains(key), discovered[key] == nil,
                       !bundleID.hasPrefix(LauncherBuilder.bundlePrefix) else { continue }
@@ -113,9 +114,21 @@ final class BrowsersModule: ObservableObject {
             items += discovered.values.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         }
 
+        // Icons only need reloading when the list itself changed.
+        if items != browsers { iconCache.removeAll() }
         browsers = items
         defaultBundleID = DefaultBrowser.currentBundleID
-        iconCache.removeAll()
+        lastRefresh = Date()
+    }
+
+    /// For each menu open: the default browser is always re-read (one cheap
+    /// lookup), the full list of installed browsers at most every 30 seconds.
+    func refreshIfStale() {
+        if let lastRefresh, Date().timeIntervalSince(lastRefresh) < 30 {
+            defaultBundleID = DefaultBrowser.currentBundleID
+        } else {
+            refresh()
+        }
     }
 
     /// Installed browsers shown in the menu, in list order.
@@ -264,22 +277,25 @@ final class BrowsersModule: ObservableObject {
         return ManifestLocation.resolve(icon, relativeTo: manifestSource)
     }
 
-    private func fetchManifestIcons() async {
-        var changed = false
+    /// Re-checks every icon the manifest names; called after each sync, not
+    /// just when the manifest text changes, since an icon can be replaced in
+    /// the repository without touching manifest.yaml.
+    func refreshManifestIcons() async {
+        var changed: [BrowserItem] = []
         for item in browsers {
             guard let reference = manifestIconReference(for: item) else { continue }
-            // Local manifests are re-read every time, so an edited icon shows up.
-            guard reference.isFileURL || IconStore.cachedManifestIcon(for: reference) == nil else { continue }
             do {
-                _ = try await IconStore.fetchManifestIcon(reference)
-                changed = true
+                if try await IconStore.fetchManifestIcon(reference) { changed.append(item) }
             } catch {
                 Log.browsers.error("Icon \(reference.absoluteString, privacy: .public): \(error.localizedDescription, privacy: .public)")
             }
         }
-        if changed {
-            iconCache.removeAll()
-            iconRevision += 1
+        guard !changed.isEmpty else { return }
+        iconCache.removeAll()
+        iconRevision += 1
+        // A launcher wearing the manifest's icon should wear the new one.
+        for item in changed where iconOrigin(for: item) == .manifest && hasLauncher(item) {
+            await buildLauncher(for: item)
         }
     }
 

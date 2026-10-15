@@ -5,6 +5,10 @@ import SuperAppCore
 ///
 ///     SuperApp.app/Contents/MacOS/SuperApp --plan [manifest.yaml]
 ///     SuperApp.app/Contents/MacOS/SuperApp --fetch [url]
+///     SuperApp.app/Contents/MacOS/SuperApp --edit-check [url]
+///     SuperApp.app/Contents/MacOS/SuperApp --save-manifest <file> [url] [--sha <blob sha>]
+///     SuperApp.app/Contents/MacOS/SuperApp --add-mas <App Store ID or link>...
+///     SuperApp.app/Contents/MacOS/SuperApp --catalog <search terms>
 ///     SuperApp.app/Contents/MacOS/SuperApp --install-to <folder> <id> [manifest.yaml]
 ///     SuperApp.app/Contents/MacOS/SuperApp --build-launcher <folder> <bundle id> <name> [icon]
 ///
@@ -24,6 +28,10 @@ enum CommandLineTool {
                 switch command {
                 case "--plan": try await plan(manifestPath: args.dropFirst().first)
                 case "--fetch": try await fetch(args.dropFirst().first)
+                case "--edit-check": try await editCheck(args.dropFirst().first)
+                case "--save-manifest" where args.count >= 2: try await saveManifest(Array(args.dropFirst()))
+                case "--add-mas" where args.count >= 2: try await addAppStoreApps(Array(args.dropFirst()))
+                case "--catalog" where args.count >= 2: try await catalogSearch(args.dropFirst().joined(separator: " "))
                 case "--install-to" where args.count >= 3:
                     try await install(id: args[2], into: URL(fileURLWithPath: args[1]), manifestPath: args.dropFirst(3).first)
                 case "--build-launcher" where args.count >= 4:
@@ -37,7 +45,7 @@ enum CommandLineTool {
                                                               in: URL(fileURLWithPath: args[1]))
                     print("built \(url.path)")
                 default:
-                    print("usage: SuperApp --plan [manifest.yaml] | --fetch [url] | --install-to <folder> <id> [manifest.yaml] | --build-launcher <folder> <bundle id> <name> [icon]")
+                    print("usage: SuperApp --plan [manifest.yaml] | --fetch [url] | --edit-check [url] | --save-manifest <file> [url] [--sha SHA] | --add-mas <id>... | --catalog <terms> | --install-to <folder> <id> [manifest.yaml] | --build-launcher <folder> <bundle id> <name> [icon]")
                     status = 2
                 }
             } catch {
@@ -89,7 +97,7 @@ enum CommandLineTool {
                     if !entry.autoInstall {
                         print("  · \(entry.name) — optional, not installed")
                     } else if let blocker = Inventory.autoInstallBlocker(for: entry, autoInstallEnabled: autoInstall) {
-                        print("  ✗ \(entry.name) — missing; waits for a click: \(blocker)")
+                        print("  ✗ \(entry.name) — missing; waits for a click: \(blocker.description)")
                     } else {
                         print("  ✗ \(entry.name) — missing; would install")
                     }
@@ -105,25 +113,19 @@ enum CommandLineTool {
     /// knowing about: either the manifest is wrong, or the app is not what it was.
     private static func teamDrift(_ entry: AppEntry, _ app: InstalledApp) async throws -> String {
         guard let expected = entry.teamID else { return "" }
-        let details = try await ProcessRunner.run("/usr/bin/codesign", ["-dv", app.path], check: false)
-        let team = details.output.split(separator: "\n").first { $0.hasPrefix("TeamIdentifier=") }
-            .map { String($0.dropFirst("TeamIdentifier=".count)) }
+        let team = await CodeSignature.info(of: URL(fileURLWithPath: app.path)).teamID
         return team == expected ? "" : "  ⚠︎ signed by \(team ?? "no team"), manifest pins \(expected)"
     }
 
     private static func resolve(_ source: InstallSource) async throws -> String {
         switch source {
         case let .github(repo, pattern, tag):
-            var request = URLRequest(url: GitHubRelease.apiURL(repo: repo, tag: tag))
-            request.setValue("SuperApp", forHTTPHeaderField: "User-Agent")
-            // Signed-in API calls get 5,000 an hour instead of 60, and can see
-            // private repositories. Release downloads themselves carry no token.
-            await GitHubAuth.authorize(&request)
-            let (data, response) = try await URLSession.shared.data(for: request)
-            guard (response as? HTTPURLResponse)?.statusCode == 200 else {
-                return "\(source): HTTP \((response as? HTTPURLResponse)?.statusCode ?? 0)"
+            let release: GitHubRelease
+            do {
+                release = try await GitHubReleases.fetch(repo: repo, tag: tag)
+            } catch {
+                return "\(source): \(error.localizedDescription)"
             }
-            let release = try JSONDecoder().decode(GitHubRelease.self, from: data)
             guard let asset = AssetSelector.select(from: release.assets, pattern: pattern) else {
                 return "\(source) \(release.tagName): no asset matches \(pattern ?? "the heuristics")"
             }
@@ -132,6 +134,8 @@ enum CommandLineTool {
             return "\(source) → \(url.absoluteString)\(sha == nil ? "" : " (sha256 pinned)")"
         case let .brew(cask):
             return "\(source) → brew install --cask \(cask)\(Homebrew.executable == nil ? " (Homebrew not installed)" : "")"
+        case let .mas(id):
+            return "\(source) → \(InstallSource.appStoreURL(id: id).absoluteString)"
         }
     }
 
@@ -143,10 +147,10 @@ enum CommandLineTool {
         guard let url = text.map(ManifestLocation.parse) ?? AppsSettings.shared.manifestSource else {
             throw URLError(.badURL)
         }
-        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
-        request.setValue("SuperApp", forHTTPHeaderField: "User-Agent")
+        var request = ManifestStore.request(for: url)
         let auth = await GitHubAuth.authorize(&request)
         print("source: \(url.absoluteString)")
+        print("fetched from: \(request.url?.absoluteString ?? "")")
         print("credential: \(auth?.label ?? "none")")
         let (data, response) = try await URLSession.shared.data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
@@ -155,6 +159,105 @@ enum CommandLineTool {
         let result = try Manifest.parse(String(decoding: data, as: UTF8.self))
         print("\(result.manifest.apps.count) apps, \(result.manifest.browsers.count) browsers, \(result.issues.count) issues")
         result.issues.forEach { print("  \($0)") }
+    }
+
+    // MARK: --edit-check, --save-manifest
+
+    /// What the editor would see: where saving goes, whether this Mac's
+    /// credential may write there, and whether the current file parses.
+    private static func editCheck(_ text: String?) async throws {
+        guard let source = text.map(ManifestLocation.parse) ?? AppsSettings.shared.manifestSource else { throw URLError(.badURL) }
+        let loaded = try await ManifestDocument.load(from: source)
+        print("target: \(loaded.target.label)")
+        print("version: \(loaded.sha ?? "n/a (not on GitHub)")")
+        switch loaded.target {
+        case let .github(file):
+            let writable = await ManifestDocument.canWrite(file)
+            print("can save: \(writable.map { $0 ? "yes" : "no" } ?? "unknown")")
+        case let .file(url):
+            print("can save: \(FileManager.default.isWritableFile(atPath: url.path) ? "yes" : "no")")
+        case .readOnly:
+            print("can save: no (read-only source)")
+        }
+        let result = try Manifest.parse(loaded.text)
+        print("parses: \(result.manifest.apps.count) apps, \(result.manifest.browsers.count) browsers, \(result.issues.count) issues")
+    }
+
+    /// Saves a file's contents to the manifest source, as the editor's Save
+    /// does. `--sha` overrides the version the save claims to be based on.
+    private static func saveManifest(_ args: [String]) async throws {
+        var rest = args
+        var sha: String?
+        if let flag = rest.firstIndex(of: "--sha"), flag + 1 < rest.count {
+            sha = rest[flag + 1]
+            rest.removeSubrange(flag...(flag + 1))
+        }
+        let text = try String(contentsOf: URL(fileURLWithPath: rest[0]), encoding: .utf8)
+        _ = try Manifest.parse(text) // never save something that does not parse
+        guard let source = rest.dropFirst().first.map(ManifestLocation.parse) ?? AppsSettings.shared.manifestSource else {
+            throw URLError(.badURL)
+        }
+        let target = ManifestDocument.target(for: source)
+        if sha == nil, case .github = target { sha = try await ManifestDocument.load(from: source).sha }
+        let result = try await ManifestDocument.save(text, to: target, sha: sha, message: "Update manifest from SuperApp")
+        print("saved to \(target.label)" + (result.commit.map { " as commit \($0)" } ?? ""))
+    }
+
+    // MARK: --add-mas
+
+    /// Adds App Store apps to the manifest, as Add Apps does, in one change.
+    /// Apps already listed are skipped.
+    private static func addAppStoreApps(_ arguments: [String]) async throws {
+        guard let source = AppsSettings.shared.manifestSource else { throw URLError(.badURL) }
+        let country = (Locale.current.region?.identifier ?? "US").lowercased()
+        var drafts: [EntryDraft] = []
+        for argument in arguments {
+            guard let id = Manifest.appStoreID(from: argument) else { throw CocoaError(.formatting, userInfo: [NSLocalizedDescriptionKey: "'\(argument)' is not an App Store ID"]) }
+            let (data, _) = try await URLSession.shared.data(from: AppStoreSearch.lookupURL(id: id, country: country))
+            guard let app = try JSONDecoder().decode(AppStoreSearch.Response.self, from: data).results.first else {
+                throw CocoaError(.fileNoSuchFile, userInfo: [NSLocalizedDescriptionKey: "The App Store has no Mac app \(id) in the \(country.uppercased()) store"])
+            }
+            drafts.append(EntryDraft(appStore: app))
+        }
+
+        var added: [String] = []
+        let names = drafts.map(\.name).joined(separator: ", ")
+        _ = try await ManifestDocument.modify(source: source, message: "Add \(names) from the App Store") { text in
+            var text = text
+            added = []
+            for draft in drafts {
+                let listed = try Manifest.parse(text).manifest.allEntries.contains { entry in
+                    entry.sources.contains(where: { $0.appStoreID != nil && draft.sources.contains($0) })
+                        || entry.bundleIDs.contains { id in draft.bundleIDs.contains { $0.caseInsensitiveCompare(id) == .orderedSame } }
+                }
+                if listed { print("already listed: \(draft.name)"); continue }
+                text = try ManifestWriter.adding(draft, to: text).text
+                added.append(draft.name)
+            }
+            return text
+        }
+        print(added.isEmpty ? "nothing to add" : "added \(added.joined(separator: ", ")) to \(ManifestDocument.target(for: source).label)")
+    }
+
+    // MARK: --catalog
+
+    /// What Add Apps would show, and the entry each top result would add.
+    /// Uses the Homebrew catalog Add Apps has cached, so open it once first.
+    private static func catalogSearch(_ term: String) async throws {
+        let file = Paths.support.appendingPathComponent("Catalog/cask.json")
+        let casks = try CaskCatalog.parse(Data(contentsOf: file))
+        print("Homebrew (\(casks.count) casks):")
+        for cask in CaskCatalog.search(casks, for: term, limit: 3) {
+            print("  \(cask.token): \(cask.name) — \(cask.summary ?? "")")
+            print(ManifestWriter.entryYAML(EntryDraft(cask: cask), indent: "      "))
+        }
+        let country = (Locale.current.region?.identifier ?? "US").lowercased()
+        let (data, _) = try await URLSession.shared.data(from: AppStoreSearch.searchURL(term: term, country: country, limit: 3))
+        print("App Store:")
+        for app in try JSONDecoder().decode(AppStoreSearch.Response.self, from: data).results where app.bundleId != nil {
+            print("  \(app.trackId): \(app.trackName) — \(app.sellerName ?? "")")
+            print(ManifestWriter.entryYAML(EntryDraft(appStore: app), indent: "      "))
+        }
     }
 
     // MARK: --install-to

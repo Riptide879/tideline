@@ -15,7 +15,7 @@ final class AppsModule: ObservableObject {
         case outdated(version: String?, required: String, path: String)
         /// A required app that is not installed. `blocker` says why it will
         /// not install on its own, if it will not.
-        case missing(blocker: String?)
+        case missing(blocker: AutoInstallBlocker?)
         /// An entry with `auto_install: false` that is not installed.
         case optional
         case queued
@@ -33,8 +33,15 @@ final class AppsModule: ObservableObject {
         var needsAttention: Bool {
             switch self {
             case .outdated, .needsApproval, .needsTerminal, .failed: return true
-            case .missing(let blocker): return blocker != nil
+            case .missing(let blocker): return blocker?.needsAttention ?? false
             default: return false
+            }
+        }
+
+        var installedPath: String? {
+            switch self {
+            case let .installed(_, path), let .outdated(_, _, path): return path
+            default: return nil
             }
         }
 
@@ -59,6 +66,8 @@ final class AppsModule: ObservableObject {
 
     /// Called whenever the manifest changes, so Default Browser can follow.
     var onManifestChanged: ((Manifest?, URL?) -> Void)?
+    /// Called after every sync, changed or not.
+    var onSynced: (() -> Void)?
 
     private var timer: Timer?
     private var wakeObserver: NSObjectProtocol?
@@ -141,6 +150,49 @@ final class AppsModule: ObservableObject {
             refreshInventory()
         }
         installMissingAutomatically()
+        onSynced?()
+    }
+
+    /// A manifest just saved from the editor: use it now rather than at the
+    /// next sync, and give everything that failed a fresh attempt.
+    func manifestEdited(_ text: String, source: URL) {
+        guard store.adopt(text, from: source) else { return }
+        sticky.removeAll()
+        manifestChanged()
+        installMissingAutomatically()
+    }
+
+    /// Changes the manifest at its source (a commit, for GitHub) and applies
+    /// the result here at once. Used by the catalog, Remove and Pin Team.
+    func editManifest(_ message: String, change: (String) throws -> String) async throws {
+        guard let source = settings.manifestSource else {
+            throw ManifestDocument.DocumentError.unreadable("No manifest source is set. Choose one in Settings → Apps.")
+        }
+        let text = try await ManifestDocument.modify(source: source, message: message, change: change)
+        manifestEdited(text, source: source)
+    }
+
+    static func entryKey(_ row: Row) -> String { "\(row.isBrowser ? "browsers" : "apps")/\(row.entry.id)" }
+
+    func removeFromManifest(_ row: Row) async throws {
+        let key = Self.entryKey(row)
+        try await editManifest("Remove \(row.entry.name) from the manifest") {
+            try ManifestWriter.removing(entry: key, from: $0)
+        }
+        setHidden([row], false)
+    }
+
+    /// Reads the installed copy's signing team, for pinning.
+    func installedSignature(_ row: Row) async -> CodeSignature.Info? {
+        guard let path = row.state.installedPath else { return nil }
+        return await CodeSignature.info(of: URL(fileURLWithPath: path))
+    }
+
+    func pinTeam(_ row: Row, to teamID: String) async throws {
+        let key = Self.entryKey(row)
+        try await editManifest("Pin \(row.entry.name) to team \(teamID)") {
+            try ManifestWriter.setting("team_id", to: teamID, inEntry: key, text: $0)
+        }
     }
 
     /// A different source means a different list; forget the old one's cache.
@@ -175,6 +227,7 @@ final class AppsModule: ObservableObject {
                 switch Inventory.status(of: entry, installed: installed) {
                 case let .installed(app):
                     sticky[id] = nil
+                    clearNotified(id)
                     state = .installed(version: app.version, path: app.path)
                 case let .outdated(app, required):
                     state = sticky[id] ?? .outdated(version: app.version, required: required, path: app.path)
@@ -183,6 +236,11 @@ final class AppsModule: ObservableObject {
                 case .missing:
                     let blocker = Inventory.autoInstallBlocker(for: entry, autoInstallEnabled: autoInstallEnabled)
                     state = sticky[id] ?? .missing(blocker: blocker)
+                    // Nothing SuperApp can do for these but point at the App
+                    // Store, so say so once rather than on every launch.
+                    if managesApps, case .appStore = blocker, !isBrowser {
+                        notifyOnce(id, "\(entry.name) is not installed", body: "Get it from the App Store; SuperApp can open the page for you.")
+                    }
                 }
             }
             newRows.append(Row(entry: entry, isBrowser: isBrowser, state: state))
@@ -196,10 +254,41 @@ final class AppsModule: ObservableObject {
     var appRows: [Row] { rows.filter { !$0.isBrowser } }
     var browserRows: [Row] { rows.filter(\.isBrowser) }
 
+    // MARK: Hiding
+
+    /// Hiding is per Mac and only about what is shown: a hidden row leaves the
+    /// Apps list, the menu, the badge and Install All Missing, but the
+    /// manifest still decides what installs.
+    @Published private(set) var hiddenIDs = AppsSettings.shared.hiddenRows
+
+    func isHidden(_ row: Row) -> Bool { hiddenIDs.contains(row.id) }
+
+    func setHidden(_ rows: [Row], _ hidden: Bool) {
+        var ids = hiddenIDs
+        for row in rows {
+            if hidden { ids.insert(row.id) } else { ids.remove(row.id) }
+        }
+        settings.hiddenRows = ids
+        hiddenIDs = ids
+    }
+
+    /// Browsers listed in the manifest that this Mac does not have: the
+    /// usual reason to hide anything.
+    var uninstalledBrowserRows: [Row] {
+        browserRows.filter { row in
+            switch row.state {
+            case .installed, .outdated, .queued, .installing: return false
+            default: return true
+            }
+        }
+    }
+
+    var visibleRows: [Row] { rows.filter { !isHidden($0) } }
+
     var summary: (installed: Int, total: Int, attention: Int) {
-        let apps = appRows
+        let apps = visibleRows.filter { !$0.isBrowser }
         return (apps.filter { $0.state.isInstalled }.count, apps.count,
-                rows.filter { $0.state.needsAttention }.count)
+                visibleRows.filter { $0.state.needsAttention }.count)
     }
 
     // MARK: Installing
@@ -220,13 +309,52 @@ final class AppsModule: ObservableObject {
     }
 
     func installAllMissing() {
-        for row in rows {
+        for row in visibleRows {
+            // App Store apps install from the App Store's window, one at a time.
+            if row.entry.isAppStoreOnly { continue }
             switch row.state {
             case .missing, .failed, .needsApproval: install(row)
             // Optional entries stay optional; they install one click at a time.
             default: continue
             }
         }
+    }
+
+    /// App Store apps install through the App Store's own window.
+    func openInAppStore(_ row: Row) {
+        guard let id = row.entry.appStoreID else { return }
+        NSWorkspace.shared.open(InstallSource.appStoreURL(id: id))
+    }
+
+    /// `mas get` asks for an administrator password, so it runs where it can.
+    func installWithMas(_ row: Row) {
+        guard let id = row.entry.appStoreID else { return }
+        do {
+            try Homebrew.openInTerminal("mas get \(id)")
+        } catch {
+            setState(.failed(error.localizedDescription), for: row.id)
+        }
+    }
+
+    static var masExecutable: String? {
+        ["/opt/homebrew/bin/mas", "/usr/local/bin/mas"].first { FileManager.default.isExecutableFile(atPath: $0) }
+    }
+
+    // MARK: Notifications
+
+    /// Posts at most once per row until it is resolved, so an app that
+    /// needs a click does not announce itself at every launch.
+    private func notifyOnce(_ rowID: String, _ title: String, body: String) {
+        var notified = settings.notifiedRows
+        guard !notified.contains(rowID) else { return }
+        notified.insert(rowID)
+        settings.notifiedRows = notified
+        Notifier.post(title, body: body)
+    }
+
+    private func clearNotified(_ rowID: String) {
+        var notified = settings.notifiedRows
+        if notified.remove(rowID) != nil { settings.notifiedRows = notified }
     }
 
     func openTerminal(for row: Row) {
@@ -280,13 +408,15 @@ final class AppsModule: ObservableObject {
             if row.entry.openAfterInstall {
                 NSWorkspace.shared.openApplication(at: report.url, configuration: .init(), completionHandler: nil)
             }
-            if !userInitiated { Notifier.post("Installed \(row.entry.name)", body: "From \(report.source).") }
+            clearNotified(id)
+        if !userInitiated { Notifier.post("Installed \(row.entry.name)", body: "From \(report.source).") }
         } catch let failure as InstallFailure {
             let state: State
             switch failure {
             case let .needsApproval(reason): state = .needsApproval(reason)
             case let .needsTerminal(command): state = .needsTerminal(command)
-            case .cancelled: state = row.entry.autoInstall ? .missing(blocker: "the install was cancelled") : .optional
+            case let .needsAppStore(appID): state = .missing(blocker: .appStore(id: appID))
+            case .cancelled: state = row.entry.autoInstall ? .needsApproval("The install was cancelled. Click Install to try again.") : .optional
             default: state = .failed(failure.localizedDescription)
             }
             record(state, for: row, failure.localizedDescription, notify: !userInitiated)
@@ -300,7 +430,7 @@ final class AppsModule: ObservableObject {
         setState(state, for: row.id)
         InstallLog.record(row.entry, source: nil, outcome: "not installed: \(message)", path: nil, version: nil)
         Log.apps.error("\(row.entry.name, privacy: .public): \(message, privacy: .public)")
-        if notify { Notifier.post("\(row.entry.name) needs attention", body: message) }
+        if notify { notifyOnce(row.id, "\(row.entry.name) needs attention", body: message) }
     }
 
     private func setState(_ state: State, for id: String) {

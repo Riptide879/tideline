@@ -57,28 +57,46 @@ enum IconStore {
 
     /// Fetches (or, for a local manifest, reads) an icon the manifest points at
     /// and caches it as `.icns`.
-    static func fetchManifestIcon(_ reference: URL) async throws -> URL {
+    /// Fetches the icon if it changed since it was cached, and reports whether
+    /// it did. The cached copy's ETag rides along, so an unchanged icon costs
+    /// a 304, and an icon replaced in the repository under the same name is
+    /// picked up on the next sync. Icons on GitHub are read through the same
+    /// API as the manifest, which, unlike the raw host, is never minutes stale.
+    @discardableResult
+    static func fetchManifestIcon(_ reference: URL) async throws -> Bool {
         let destination = manifestPath(for: reference)
+        let tagFile = destination.appendingPathExtension("etag")
         Paths.ensure(Paths.manifestIcons)
         let scratch = try Paths.makeScratchDirectory("icon")
         defer { try? FileManager.default.removeItem(at: scratch) }
 
         let local: URL
+        var etag: String?
         if reference.isFileURL {
+            // A local manifest's icons are re-read every time, so an edit shows up.
             local = reference
         } else {
-            var request = URLRequest(url: reference, timeoutInterval: 30)
+            var request = ManifestStore.request(for: reference)
+            if FileManager.default.fileExists(atPath: destination.path),
+               let cachedTag = try? String(contentsOf: tagFile, encoding: .utf8) {
+                request.setValue(cachedTag, forHTTPHeaderField: "If-None-Match")
+            }
             // Icons sit next to the manifest, so a private repo needs the same credential.
             await GitHubAuth.authorize(&request)
             let (data, response) = try await URLSession.shared.data(for: request)
-            if let http = response as? HTTPURLResponse, http.statusCode != 200 {
+            let http = response as? HTTPURLResponse
+            if http?.statusCode == 304 { return false }
+            guard http?.statusCode == 200 else {
                 throw URLError(.badServerResponse, userInfo: [NSURLErrorFailingURLErrorKey: reference])
             }
+            etag = http?.value(forHTTPHeaderField: "ETag")
             local = scratch.appendingPathComponent(reference.lastPathComponent)
             try data.write(to: local)
         }
+        let before = try? Data(contentsOf: destination)
         try writeICNS(from: local, to: destination)
-        return destination
+        if let etag { try? etag.write(to: tagFile, atomically: true, encoding: .utf8) }
+        return before != (try? Data(contentsOf: destination))
     }
 
     /// Stable file name per URL, keeping the original name readable.
@@ -149,11 +167,10 @@ enum IconStore {
     /// The `.icns` an app names in `CFBundleIconFile`, if it ships one. Apps
     /// whose icon exists only in an asset catalog return nil.
     private static func bundledICNS(of app: URL) -> URL? {
-        guard let bundle = Bundle(url: app),
-              var name = bundle.object(forInfoDictionaryKey: "CFBundleIconFile") as? String else { return nil }
+        guard var name = AppLocator.info(of: app)?["CFBundleIconFile"] as? String else { return nil }
         if (name as NSString).pathExtension.isEmpty { name += ".icns" }
-        let url = bundle.resourceURL?.appendingPathComponent(name)
-        return url.flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil }
+        let url = app.appendingPathComponent("Contents/Resources").appendingPathComponent(name)
+        return FileManager.default.fileExists(atPath: url.path) ? url : nil
     }
 
     /// Draws the image into a square canvas, keeping its aspect ratio, so a

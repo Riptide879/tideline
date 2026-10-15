@@ -79,7 +79,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 
     private func addBrowserSection() {
         let browsers = delegate.browsers
-        browsers.refresh()
+        browsers.refreshIfStale()
         menu.addItem(NSMenuItem.sectionHeader(title: "Default Browser"))
         let list = browsers.menuBrowsers
         if list.isEmpty { menu.addItem(note("No browsers found")) }
@@ -120,18 +120,20 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         let title = summary.total == 0 ? "Apps" : "Apps — \(summary.installed) of \(summary.total) installed"
         menu.addItem(NSMenuItem.sectionHeader(title: title))
 
-        for row in apps.rows where row.state.needsAttention || row.state.isBusy {
+        for row in apps.visibleRows where row.state.needsAttention || row.state.isBusy {
             let entry = item("\(row.entry.name): \(describe(row.state))", #selector(openApps))
             entry.image = symbol(row.state.isBusy ? "arrow.down.circle" : "exclamationmark.triangle")
             menu.addItem(entry)
         }
-        let missing = apps.rows.contains {
+        let missing = apps.visibleRows.contains {
             if case .missing = $0.state { return true }
             if case .failed = $0.state { return true }
             return false
         }
         if missing { menu.addItem(item("Install Missing Apps", #selector(installMissing))) }
 
+        menu.addItem(item("Add Apps…", #selector(addApps)))
+        menu.addItem(item("Edit Manifest…", #selector(editManifest)))
         let sync = item(apps.store.isSyncing ? "Syncing…" : "Sync Now", #selector(syncNow))
         sync.isEnabled = !apps.store.isSyncing
         menu.addItem(sync)
@@ -206,6 +208,8 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     @objc private func openApps() { delegate.showSettings(tab: .apps) }
     @objc private func installMissing() { delegate.apps.installAllMissing() }
     @objc private func syncNow() { Task { await delegate.apps.sync() } }
+    @objc private func editManifest() { delegate.showManifestEditor() }
+    @objc private func addApps() { delegate.showCatalog() }
     @objc private func openSettings() { delegate.showSettings() }
     @objc private func quit() { NSApp.terminate(nil) }
 }

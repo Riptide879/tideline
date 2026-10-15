@@ -15,6 +15,8 @@ final class AppsSettings {
         static let source = "apps.manifestSource"
         static let autoInstall = "apps.autoInstall"
         static let syncHours = "apps.syncIntervalHours"
+        static let hidden = "apps.hiddenRows"
+        static let notified = "apps.notifiedRows"
     }
 
     private init() {
@@ -33,6 +35,20 @@ final class AppsSettings {
     var autoInstall: Bool {
         get { defaults.bool(forKey: Key.autoInstall) }
         set { defaults.set(newValue, forKey: Key.autoInstall) }
+    }
+
+    /// Rows hidden from the Apps list on this Mac, by row id
+    /// (`app:<id>` or `browser:<id>`).
+    var hiddenRows: Set<String> {
+        get { Set(defaults.stringArray(forKey: Key.hidden) ?? []) }
+        set { defaults.set(Array(newValue).sorted(), forKey: Key.hidden) }
+    }
+
+    /// Rows already announced in a notification, so each is announced once
+    /// until it is resolved.
+    var notifiedRows: Set<String> {
+        get { Set(defaults.stringArray(forKey: Key.notified) ?? []) }
+        set { defaults.set(Array(newValue).sorted(), forKey: Key.notified) }
     }
 
     /// Local override; nil defers to the manifest, then to six hours.
@@ -70,10 +86,6 @@ final class ManifestStore: ObservableObject {
     @Published private(set) var origin: Origin = .none
     @Published private(set) var lastError: String?
     @Published private(set) var isSyncing = false
-    /// When the source was last reached, successfully or not.
-    @Published private(set) var lastAttempt: Date?
-    /// Which GitHub credential the last fetch used, if any.
-    @Published private(set) var authOrigin: GitHubAuth.Origin?
 
     /// What relative paths in the manifest (browser icons) resolve against.
     private(set) var baseURL: URL?
@@ -117,10 +129,7 @@ final class ManifestStore: ObservableObject {
             return false
         }
         isSyncing = true
-        defer {
-            isSyncing = false
-            lastAttempt = Date()
-        }
+        defer { isSyncing = false }
 
         do {
             let before = manifest
@@ -144,9 +153,40 @@ final class ManifestStore: ObservableObject {
         }
     }
 
-    private func fetchRemote(_ source: URL) async throws {
-        var request = URLRequest(url: source, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
+    /// How a source is fetched. A file on GitHub goes through the contents
+    /// API, which answers with the current version, where the raw host can
+    /// serve a five-minute-old copy (or a cached 404) after a change.
+    nonisolated static func request(for source: URL) -> URLRequest {
+        guard let file = GitHubFile(url: source) else {
+            var request = URLRequest(url: source, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
+            request.setValue("SuperApp", forHTTPHeaderField: "User-Agent")
+            return request
+        }
+        var request = URLRequest(url: file.contentsURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
         request.setValue("SuperApp", forHTTPHeaderField: "User-Agent")
+        request.setValue("application/vnd.github.raw", forHTTPHeaderField: "Accept")
+        return request
+    }
+
+    /// Takes a manifest that was just saved, without waiting for a sync.
+    /// Returns false (with `lastError` set) if it does not parse.
+    @discardableResult
+    func adopt(_ text: String, from source: URL) -> Bool {
+        guard apply(text, base: source) else { return false }
+        lastError = nil
+        let fetched = Date()
+        if !source.isFileURL {
+            Paths.ensure(Paths.support)
+            try? Data(text.utf8).write(to: Paths.cachedManifest, options: .atomic)
+            // No ETag: the next sync fetches in full and confirms the save.
+            writeMetadata(Metadata(source: source.absoluteString, etag: nil, fetched: fetched))
+        }
+        origin = .source(fetched: fetched)
+        return true
+    }
+
+    private func fetchRemote(_ source: URL) async throws {
+        var request = Self.request(for: source)
         let metadata = readMetadata()
         // Only ask "has it changed?" when what is loaded came from this source.
         let loadedFromThisSource: Bool = {
@@ -161,7 +201,6 @@ final class ManifestStore: ObservableObject {
         }
         // Needed for a private repository; harmless for a public one.
         let auth = await GitHubAuth.authorize(&request)
-        authOrigin = auth
 
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
@@ -185,7 +224,8 @@ final class ManifestStore: ObservableObject {
             // GitHub answers 404, not 401, for a private file fetched without
             // a token, so the two cases need different advice.
             throw SyncError.notFound(source, authenticated: auth != nil)
-        case 401, 403:
+        case 401, 403, 429:
+            if http.value(forHTTPHeaderField: "x-ratelimit-remaining") == "0" { throw SyncError.rateLimited }
             throw SyncError.refused(http.statusCode, auth)
         default:
             throw SyncError.http(http.statusCode)
@@ -212,6 +252,7 @@ final class ManifestStore: ObservableObject {
         case invalid(String)
         case notFound(URL, authenticated: Bool)
         case refused(Int, GitHubAuth.Origin?)
+        case rateLimited
         case http(Int)
 
         var errorDescription: String? {
@@ -225,6 +266,8 @@ final class ManifestStore: ObservableObject {
                     ? " If the repository is private, run `gh auth login` or save a token in Settings > Apps."
                     : ""
                 return "Nothing at \(url.absoluteString) (404). Push manifest.yaml there, or pick another source." + signIn
+            case .rateLimited:
+                return "GitHub's API limit for signed-out requests (60 an hour) was reached. Sign in with `gh auth login`, or wait for it to reset."
             case let .refused(code, origin):
                 return "GitHub refused \(origin.map { $0.label } ?? "the request") (HTTP \(code)). The token may have expired or lack read access."
             case let .http(code): return "The manifest source answered HTTP \(code)."
