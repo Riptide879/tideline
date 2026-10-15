@@ -128,6 +128,24 @@ apps:
     brew: vlc
     auto_install: false
 
+  - name: Windows App
+    description: Windows App for Mac (previously named Microsoft Remote Desktop) is your gateway to…
+    homepage: https://apps.apple.com/us/app/windows-app/id1295203466
+    bundle_id: com.microsoft.rdc.macos
+    mas: 1295203466
+
+  - name: "Unread: An RSS Reader"
+    description: Rediscover the joy of reading your favorite writers and publications with Unread
+    homepage: https://apps.apple.com/us/app/unread-an-rss-reader/id1363637349
+    bundle_id: com.goldenhillsoftware.Unread2
+    mas: 1363637349
+
+  - name: WireGuard
+    description: WireGuard is a fast, modern, and secure VPN tunnel
+    homepage: https://apps.apple.com/us/app/wireguard/id1451685025
+    bundle_id: com.wireguard.macos
+    mas: 1451685025
+
 browsers:
   - name: Safari
     bundle_id: com.apple.Safari
