@@ -11,7 +11,7 @@ productivity setup that used to be three projects and a handful of scripts:
 | **Default Browser** | Switch the default browser from the menu bar, with per-browser icons and "Set X Default" launcher apps | `set-default-browser.applescript` + `build-browser-applets.sh` |
 | **App Manager** | Keeps the apps listed in a YAML file on GitHub installed on every Mac. An MDM-lite for your own machines | new |
 | **Routines** | Start Work, Stop Work and the like: open, hide and quit sets of apps, switch the default browser and GitHub account, run a Shortcut | Apple Shortcuts |
-| **Quick Switcher** | ⌥Space: one click for a routine, the default browser or the GitHub account, above a search that finds apps and asks Apple Intelligence | new |
+| **Quick Switcher** | One-click switches for routines, default browser and GitHub account, shown above macOS's Search or Ask (⌘Space) | new |
 
 Everything is managed in the **Tideline window** (**Open Tideline…** in the menu,
 or ⌘, while it is open): a sidebar with About, General, Routines & Switcher,
@@ -384,7 +384,7 @@ rebuilds that browser's launcher if one exists.
 | --- | --- |
 | `tideline://browser/<bundle id or manifest id>` | Makes that browser the default |
 | `tideline://routine/<id>` | Runs a routine, such as `start-work` |
-| `tideline://switcher` | Opens or closes the quick switcher |
+| `tideline://switcher` | Shows or hides the switches on their own |
 | `tideline://capture` | Starts a region capture |
 | `tideline://sync` | Re-reads the manifest |
 | `tideline://manifest` | Opens the manifest editor |
@@ -401,31 +401,25 @@ The capture shortcut (⌘. unless changed) freezes the screen; drag a region and
 the editor opens with Select, Draw, Line, Arrow, Rectangle, Ellipse,
 Highlight, Text, Counter, Emoji, Blur, Pixelate and Crop, then Copy or Save.
 
-The **Emoji** button shows the emoji it will place. Click it for a picker
-(recent picks, a set chosen for marking up screenshots, and a field that takes
-any emoji from ⌃⌘Space), then click the capture to stamp it. It lands
-selected, so drag it into place or size it with the width slider.
+The **Emoji** button (or ⌃⌘Space) opens the Mac's own emoji picker, with its
+search and categories. The pick lands in the middle of the capture, selected,
+so drag it into place or size it with the width slider. With the Emoji tool
+chosen, clicking the capture opens the picker right there and puts the pick
+where you clicked.
 
 ## Quick Switcher
 
-**⌥Space** (change it in **Settings → Routines & Switcher**) opens a panel where
-Spotlight would be. Across the top, three columns of one-click switches:
-routines, the default browser and the GitHub account, with what is active
-ticked. Below them is the search box. Typing finds those switches and the apps
-in `/Applications`, and offers to **Ask Apple Intelligence**; ↑↓ and ↩ pick, Esc
-closes.
+Press **⌘Space** as usual: macOS's Search or Ask bar opens, and three columns of
+one-click switches appear just above it, for your routines, the default browser
+and the GitHub account, with what is active ticked. Search, ask and Siri work
+as they always do; the switches close with the bar. They never take the
+keyboard from it, and when there is little room above the bar they shrink and
+scroll rather than cover its results.
 
-Asking streams the answer into the panel from Apple Intelligence's on-device
-model, the one Siri uses (Siri itself cannot be embedded in another app). It
-knows your routines, browsers and GitHub accounts, so "what does Start Work do?"
-works, and a follow-up can build on the answer before it until the panel
-closes. Nothing leaves the Mac. A question (ending in "?", starting with "how" or
-"what", or several words that match no app) puts Ask first, so ↩ answers it. It
-needs macOS 26 or later with Apple Intelligence turned on; otherwise the row says
-why.
-
-To put it on ⌘Space, first move Spotlight's own shortcut in System Settings →
-Keyboard → Keyboard Shortcuts → Spotlight, then record ⌘Space in Tideline.
+Tideline sees the bar open through Siri's accessibility notifications (the bar
+belongs to Siri's process on macOS 27), so it needs the Accessibility permission
+and polls nothing. **⌥Space** (changeable) shows the switches on their own. Both
+are set in **Settings → Routines & Switcher**.
 
 ## Routines
 
@@ -527,9 +521,11 @@ are written to `~/Library/Caches/com.tideline.app/gestures-status.json`.
 
 Pictures of the windows, for checking a layout: with
 `defaults write com.tideline.app debug.diagnostics -bool YES`, the links
-`tideline://diagnose/snapshot/switcher[/ask]/<text>`,
-`…/snapshot/settings/<page>` and `…/snapshot/editor` open that window and save
-just it (no other app) to `~/Library/Caches/com.tideline.app/snapshot-*.png`.
+`tideline://diagnose/snapshot/switcher`, `…/snapshot/settings/<page>` and
+`…/snapshot/editor` open that window and save just it (no other app) to
+`~/Library/Caches/com.tideline.app/snapshot-*.png`. `tideline://diagnose/spotlight`
+presses ⌘Space, writes how the Search or Ask bar appeared (process, window,
+accessibility tree, notifications) to `spotlight-probe.txt`, and presses Esc.
 Turn diagnostics off again afterwards; any web page can open a `tideline://` link.
 
 ---
@@ -556,7 +552,7 @@ Sources/Tideline/
   Modules/Browsers/          switching, icons, launchers
   Modules/Apps/              manifest sync, locating, downloading, installing
   Modules/Routines/          running routines, finding apps by name
-  Modules/Switcher/          the quick switcher panel and Apple Intelligence answers
+  Modules/Switcher/          the switches, and following macOS's Search or Ask bar
   Modules/Git/               gh accounts, switching, commit identities
 Resources/Tideline.icon      the app icon (Icon Composer), compiled by actool
 tools/IconGen/               the icon generator shared with Glimpse and EdgeSlide

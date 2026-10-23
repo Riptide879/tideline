@@ -10,7 +10,7 @@ clear when to move on.
 | 1 | [Rename to Tideline](#1-rename-to-tideline) | Done | — |
 | 2 | [GitHub accounts and git](#2-github-accounts-and-git) | Switching done; owner-based credentials next | Medium |
 | 3 | [Work and personal contexts](#3-work-and-personal-contexts) | Done as Routines; Shortcuts action planned | — |
-| 4 | [Quick switcher](#4-quick-switcher) | Panel done; file search and Spotlight actions planned | Small |
+| 4 | [Quick switcher](#4-quick-switcher) | Done, above Search or Ask; App Intents results planned | Small |
 | 5 | [Install wizard and uninstall](#5-install-wizard-and-uninstall) | Uninstall done; wizard planned | Medium |
 | 6 | [Per-app uninstall](#6-per-app-uninstall) | Planned | Small to medium |
 | 7 | [Settings sync](#7-settings-sync) | Planned | Medium to large |
@@ -121,14 +121,14 @@ specification. Exported `.shortcut` files or screenshots of each one are enough.
 
 ## 4. Quick switcher
 
-**Done so far.** ⌥Space (changeable; ⌘Space once Spotlight's is moved) opens a
-Spotlight-style panel: three columns of one-click switches (routines, default
-browser, GitHub account) above a search box that finds installed apps and asks
-Apple Intelligence's on-device model, streaming the answer into the panel.
+**Done so far.** Pressing ⌘Space opens macOS's own Search or Ask bar as
+always, with three columns of one-click switches (routines, default browser,
+GitHub account) appearing just above it and closing with it. Tideline follows
+the bar through Siri's accessibility notifications. ⌥Space shows the switches
+on their own.
 
-**Still to do:** files in the search (`NSMetadataQuery`); letting Apple
-Intelligence propose a switch ("switch to work") for one click to confirm; and
-the same actions in the real Spotlight through App Intents.
+**Still to do:** the same actions inside Search or Ask's own results, through
+App Intents ("Start Work" as a result you can run).
 
 **Goal.** Press a shortcut and get a search panel like Spotlight, with a row of
 one-click switches above the results: context (Work or Personal), default

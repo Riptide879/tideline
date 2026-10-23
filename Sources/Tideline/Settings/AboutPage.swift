@@ -24,7 +24,7 @@ struct AboutPage: View {
 
     private let features: [Feature] = [
         Feature(tab: .routines, title: "Quick Switcher",
-                text: "⌥Space opens a panel where Spotlight would be: one click runs a routine, changes the default browser or the GitHub account, and the search finds apps or asks Apple Intelligence.",
+                text: "Press ⌘Space and your switches appear above Search or Ask: one click runs a routine, changes the default browser or the GitHub account. ⌥Space shows them on their own.",
                 symbol: "magnifyingglass"),
         Feature(tab: .routines, title: "Routines",
                 text: "Start Work, Stop Work and Open Apps: open, hide and quit sets of apps, then switch browser and GitHub account, edited here instead of in Shortcuts."),
@@ -72,7 +72,6 @@ struct AboutPage: View {
     private var featureGrid: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("What it does").font(.title3.weight(.semibold))
-            // Two to a row, each row as tall as its taller card.
             Grid(horizontalSpacing: 12, verticalSpacing: 12) {
                 ForEach(Array(stride(from: 0, to: features.count, by: 2)), id: \.self) { start in
                     GridRow(alignment: .top) {
@@ -95,7 +94,7 @@ struct AboutPage: View {
                 Spacer(minLength: 0)
             }
             .padding(14)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .frame(maxWidth: .infinity, minHeight: 128, alignment: .topLeading)
             .background(.background.secondary, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: 12))
         }
@@ -110,7 +109,7 @@ struct AboutPage: View {
                 point("rectangle.stack", "Replace a pile of scripts, Shortcuts and single-purpose apps with one app you can see and edit.")
                 point("arrow.triangle.2.circlepath", "Keep two Macs alike from one file on GitHub: the apps, the browsers and the routines. Change it on one Mac and the other follows at its next sync.")
                 point("sunset", "Make switching between work and the rest of the day one action, not ten: apps, browser, GitHub account and Focus together.")
-                point("lock.shield", "Stay local. Settings and permissions live on this Mac, questions are answered on device, and Tideline only goes online for the manifest, app downloads and GitHub.")
+                point("lock.shield", "Stay local. Settings and permissions live on this Mac, and Tideline only goes online for the manifest, app downloads and GitHub.")
             }
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)

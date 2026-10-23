@@ -12,7 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     lazy var routines = RoutinesModule(apps: apps, browsers: browsers, git: git)
     let settings = AppSettings.shared
     let router = SettingsRouter()
-    private lazy var switcher = QuickSwitcherController(
+    private(set) lazy var switcher = QuickSwitcherController(
         model: QuickSwitcherModel(routines: routines, browsers: browsers, git: git)
     )
     /// Its own id, so it and the capture hotkey can both be registered.
@@ -61,6 +61,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if quitting { await waitForStandaloneAppsToQuit() }
             await SuperAppMigration.quitSuperApp()
             applyModules()
+            switcher.applySettings()
             modulesReady = true
             pendingLinks.forEach(handleLink)
             pendingLinks = []
@@ -218,7 +219,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             Task { await routines.run(routine) }
         case "switcher":
-            // Like its shortcut, the link opens it or closes it.
+            // Like its shortcut, the link opens the switches or closes them.
             switcher.toggle()
         case "sync":
             Task { await apps.sync() }
@@ -261,6 +262,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         let parts = url.pathComponents.filter { $0 != "/" }
         if parts.first == "snapshot", parts.count >= 2 { return snapshot(Array(parts.dropFirst())) }
+        if parts.first == "spotlight" { return SpotlightProbe.run() }
         guard parts.first == "browser-dialog", parts.count >= 2 else { return }
         let bundleID = parts[1]
         Task.detached {
@@ -273,11 +275,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let window: NSWindow?
         switch parts[0] {
         case "switcher":
-            if !switcher.isVisible { switcher.show() }
-            // switcher/ask/<question> also asks it, as ↩ would.
-            let asking = parts.count > 2 && parts[1] == "ask"
-            switcher.model.query = parts.dropFirst(asking ? 2 : 1).joined(separator: " ")
-            if asking { switcher.model.activate(.ask(switcher.model.query)) }
+            if !switcher.isVisible { switcher.showOnItsOwn() }
             window = switcher.window
         case "settings":
             showSettings(tab: parts.dropFirst().first.flatMap(SettingsRouter.Tab.init(rawValue:)) ?? .general)
@@ -293,18 +291,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let window else { return }
         let name = parts.joined(separator: "-")
         Task {
-            // Let it draw, and fetch anything it shows; an answer takes longer.
-            let wait: UInt64 = parts.count > 1 && parts[1] == "ask" ? 10 : 1
-            try? await Task.sleep(nanoseconds: wait * 1_500_000_000)
+            // Let it draw, and fetch anything it shows.
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
             do {
                 let file = try await Snapshot.capture(window, name: name)
                 Log.app.info("Snapshot saved to \(file.path, privacy: .public)")
             } catch {
                 Log.app.error("Snapshot failed: \(error.localizedDescription, privacy: .public)")
-            }
-            // The picker is a window of its own.
-            if let picker = (window.windowController as? EditorWindowController)?.emojiPickerWindow {
-                _ = try? await Snapshot.capture(picker, name: name + "-picker")
             }
             // A sample editor is only there for the picture.
             if parts[0] == "editor" { window.close() }
@@ -338,6 +331,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func showSwitcher() {
-        switcher.show()
+        switcher.showOnItsOwn()
     }
+
+    /// The "above Search or Ask" setting changed.
+    func switcherFollowingChanged() {
+        switcher.applySettings()
+    }
+
+    var switcherFollowsSearchBar: Bool { switcher.followsSearchBar }
 }

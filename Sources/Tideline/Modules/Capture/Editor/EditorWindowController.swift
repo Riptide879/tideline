@@ -1,5 +1,4 @@
 import AppKit
-import SwiftUI
 
 /// Editor window. Handles its own key equivalents because Tideline is an
 /// accessory app and therefore has no menu bar to route them.
@@ -26,7 +25,6 @@ final class EditorWindowController: NSWindowController {
     private var undoButton: NSButton!
     private var redoButton: NSButton!
     private var statusLabel: NSTextField!
-    private var emojiPopover: NSPopover?
 
     /// Called when the window closes, so the app can drop its reference.
     var onClose: (() -> Void)?
@@ -169,9 +167,7 @@ final class EditorWindowController: NSWindowController {
         button.tag = ToolKind.allCases.firstIndex(of: tool) ?? 0
         button.widthAnchor.constraint(equalToConstant: 28).isActive = true
         if tool == .emoji {
-            // Shows the emoji it will place; clicking it again offers others.
-            button.image = EmojiPickerView.image(for: canvas.emoji)
-            button.toolTip = "Emoji: click to choose, then click the image to place it"
+            button.toolTip = "Emoji (⌃⌘Space): pick one, then drag it into place; or click the image where it goes"
         }
         toolButtons[tool] = button
         return button
@@ -229,33 +225,16 @@ final class EditorWindowController: NSWindowController {
 
     @objc private func toolButtonTapped(_ sender: NSButton) {
         let tool = ToolKind.allCases[sender.tag]
-        selectTool(tool)
-        if tool == .emoji { showEmojiPicker(from: sender) }
+        // Emoji is a one-off pick, not a tool to come back to next capture.
+        selectTool(tool, remember: tool != .emoji)
+        if tool == .emoji { openEmojiPicker(under: sender) }
     }
 
-    private func showEmojiPicker(from button: NSButton) {
-        emojiPopover?.close()
-        let popover = NSPopover()
-        popover.behavior = .transient
-        popover.contentViewController = NSHostingController(rootView: EmojiPickerView(
-            recent: CapturePreferences.shared.recentEmoji
-        ) { [weak self] emoji in
-            self?.choose(emoji: emoji)
-        })
-        // Below the button, whichever way its coordinates run.
-        popover.show(relativeTo: button.bounds, of: button, preferredEdge: button.isFlipped ? .maxY : .minY)
-        emojiPopover = popover
-    }
-
-    private func choose(emoji: String) {
-        canvas.emoji = emoji
-        var recent = CapturePreferences.shared.recentEmoji
-        recent.removeAll { $0 == emoji }
-        CapturePreferences.shared.recentEmoji = [emoji] + recent
-        toolButtons[.emoji]?.image = EmojiPickerView.image(for: emoji)
-        emojiPopover?.close()
-        emojiPopover = nil
-        selectTool(.emoji)
+    /// The Mac's own emoji picker, pointing at the button; the pick lands in
+    /// the middle of the image, selected, ready to drag.
+    private func openEmojiPicker(under button: NSButton) {
+        guard let window else { return }
+        canvas.chooseEmoji(anchor: window.convertToScreen(button.convert(button.bounds, to: nil)))
     }
 
     /// - Parameter remember: false when the editor is restoring state or
@@ -365,6 +344,13 @@ final class EditorWindowController: NSWindowController {
         }
         guard flags.contains(.command) else { return false }
 
+        // ⌃⌘Space, the Mac's emoji shortcut, which an app with no Edit menu
+        // does not get on its own.
+        if event.keyCode == 49, flags.contains(.control) {
+            canvas.chooseEmoji()
+            return true
+        }
+
         switch key {
         case "c" where !flags.contains(.shift):
             copyImage(); return true
@@ -381,20 +367,17 @@ final class EditorWindowController: NSWindowController {
         }
     }
 
-    var emojiPickerWindow: NSWindow? { emojiPopover?.contentViewController?.view.window }
-
-    /// Diagnostics: places a few emoji the way clicks do, then opens the picker.
+    /// Diagnostics: hands three emoji to the canvas the way the Mac's emoji
+    /// picker does, at three points, then opens the picker.
     func demonstrateEmoji() {
         let size = editorDocument.pixelSize
-        let chosen = canvas.emoji
         for (index, emoji) in ["👍", "🐛", "🚀"].enumerated() {
-            canvas.emoji = emoji
-            canvas.placeEmoji(at: CGPoint(x: size.width * CGFloat(index + 1) / 4, y: size.height * 0.6))
+            canvas.chooseEmoji(at: CGPoint(x: size.width * CGFloat(index + 1) / 4, y: size.height * 0.6))
+            canvas.insertText(emoji, replacementRange: NSRange(location: NSNotFound, length: 0))
         }
-        canvas.emoji = chosen
         if let button = toolButtons[.emoji] {
             selectTool(.emoji, remember: false)
-            showEmojiPicker(from: button)
+            openEmojiPicker(under: button)
         }
     }
 

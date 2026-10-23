@@ -24,7 +24,6 @@ final class CapturePreferences {
         static let showMagnifier = "capture.showMagnifier"
         static let lastTool = "capture.lastTool"
         static let lastStyle = "capture.lastStyle"
-        static let recentEmoji = "capture.recentEmoji"
     }
 
     private let defaults = UserDefaults.standard
@@ -98,13 +97,6 @@ final class CapturePreferences {
     var lastTool: ToolKind {
         get { ToolKind(rawValue: defaults.string(forKey: Key.lastTool) ?? "") ?? .select }
         set { defaults.set(newValue.rawValue, forKey: Key.lastTool) }
-    }
-
-    /// Emoji placed most recently first; the first is what the Emoji tool
-    /// places until another is picked.
-    var recentEmoji: [String] {
-        get { defaults.stringArray(forKey: Key.recentEmoji) ?? [] }
-        set { defaults.set(Array(newValue.prefix(8)), forKey: Key.recentEmoji) }
     }
 
     /// Colour, stroke weight and the rest, carried over between captures.

@@ -19,11 +19,7 @@ let package = Package(
 
         .executableTarget(
             name: "Tideline",
-            dependencies: ["TidelineCore", "CMultitouch"],
-            // Apple Intelligence's framework exists from macOS 26. Linked
-            // weakly, so Tideline still opens on 14 and 15, where the quick
-            // switcher just cannot answer questions.
-            linkerSettings: [.unsafeFlags(["-Xlinker", "-weak_framework", "-Xlinker", "FoundationModels"])]
+            dependencies: ["TidelineCore", "CMultitouch"]
         ),
 
         .testTarget(
