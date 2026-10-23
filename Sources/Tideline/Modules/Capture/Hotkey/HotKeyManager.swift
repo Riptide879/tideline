@@ -11,8 +11,12 @@ final class HotKeyManager {
     private var hotKeyRef: EventHotKeyRef?
     private var eventHandler: EventHandlerRef?
     private var action: (() -> Void)?
+    /// Each manager owns one hotkey; the id tells their presses apart, since
+    /// every handler sees every hotkey registered with this signature.
+    private let hotKeyID: UInt32
 
-    init() {
+    init(id: UInt32 = 1) {
+        hotKeyID = id
         installEventHandler()
     }
 
@@ -39,6 +43,8 @@ final class HotKeyManager {
                 )
                 guard status == noErr, id.signature == HotKeyManager.signature else { return noErr }
                 let manager = Unmanaged<HotKeyManager>.fromOpaque(userData).takeUnretainedValue()
+                // Another manager's hotkey: let its own handler take it.
+                guard id.id == manager.hotKeyID else { return OSStatus(eventNotHandledErr) }
                 DispatchQueue.main.async { manager.action?() }
                 return noErr
             },
@@ -56,7 +62,7 @@ final class HotKeyManager {
         }
         self.action = action
         var ref: EventHotKeyRef?
-        let id = EventHotKeyID(signature: HotKeyManager.signature, id: 1)
+        let id = EventHotKeyID(signature: HotKeyManager.signature, id: hotKeyID)
         let status = RegisterEventHotKey(
             UInt32(combo.keyCode), combo.carbonModifiers, id,
             GetApplicationEventTarget(), 0, &ref

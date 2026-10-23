@@ -25,7 +25,19 @@ app:
 	@mkdir -p $(BUNDLE)/Contents/MacOS $(BUNDLE)/Contents/Resources/icons
 	@cp $(BIN_DIR)/$(APP) $(BUNDLE)/Contents/MacOS/$(APP)
 	@cp Resources/Info.plist $(BUNDLE)/Contents/Info.plist
-	@cp Resources/AppIcon.icns $(BUNDLE)/Contents/Resources/AppIcon.icns
+	@# The icon is an Icon Composer document (default, dark, clear and tinted
+	@# appearances). actool, which ships with Xcode, compiles it into an asset
+	@# catalog plus an .icns for macOS 14-15. Without Xcode, the pre-built
+	@# AppIcon.icns stands in (one appearance only).
+	@if xcrun --find actool >/dev/null 2>&1; then \
+		xcrun actool Resources/Tideline.icon --compile $(BUNDLE)/Contents/Resources \
+			--platform macosx --minimum-deployment-target 14.0 --app-icon Tideline \
+			--output-partial-info-plist build/icon-partial.plist >/dev/null && \
+		plutil -replace CFBundleIconFile -string Tideline $(BUNDLE)/Contents/Info.plist && \
+		plutil -replace CFBundleIconName -string Tideline $(BUNDLE)/Contents/Info.plist; \
+	else \
+		cp Resources/AppIcon.icns $(BUNDLE)/Contents/Resources/AppIcon.icns; \
+	fi
 	@# The first-run manifest, and the icons it refers to by relative path.
 	@cp manifest.yaml $(BUNDLE)/Contents/Resources/manifest.yaml
 	@cp icons/* $(BUNDLE)/Contents/Resources/icons/
@@ -56,9 +68,20 @@ test:
 	swift test
 
 # Regenerates Resources/AppIcon.icns, plus a contact sheet of the icon family.
+# Refreshes Resources/AppIcon.icns, the fallback for builds without Xcode,
+# from Tideline.icon at every size, and draws the icon family preview.
+ICONSET := build/icon/AppIcon.iconset
+ICTOOL = $(shell xcode-select -p)/../Applications/Icon Composer.app/Contents/Executables/ictool
 icon:
-	@mkdir -p build
-	swift tools/IconGen/main.swift Resources/AppIcon.icns build/icon-family.png
+	@rm -rf $(ICONSET) && mkdir -p $(ICONSET)
+	@for size in 16 32 128 256 512; do \
+		"$(ICTOOL)" Resources/Tideline.icon --export-image --output-file $(ICONSET)/icon_$${size}x$${size}.png \
+			--platform macOS --rendition Default --width $$size --height $$size --scale 1 >/dev/null && \
+		"$(ICTOOL)" Resources/Tideline.icon --export-image --output-file $(ICONSET)/icon_$${size}x$${size}@2x.png \
+			--platform macOS --rendition Default --width $$size --height $$size --scale 2 >/dev/null; \
+	done
+	iconutil -c icns $(ICONSET) -o Resources/AppIcon.icns
+	swift tools/IconGen/main.swift build/icon/family.icns build/icon-family.png
 
 clean:
 	rm -rf build .build

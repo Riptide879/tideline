@@ -9,6 +9,7 @@ public struct Manifest: Equatable {
     public var settings: Settings
     public var apps: [AppEntry]
     public var browsers: [BrowserEntry]
+    public var routines: [Routine]
 
     public struct Settings: Equatable {
         /// How often Tideline re-reads the manifest. Nil leaves it to the Mac.
@@ -23,11 +24,12 @@ public struct Manifest: Equatable {
     }
 
     public init(version: Int = Manifest.supportedVersion, settings: Settings = Settings(),
-                apps: [AppEntry] = [], browsers: [BrowserEntry] = []) {
+                apps: [AppEntry] = [], browsers: [BrowserEntry] = [], routines: [Routine] = []) {
         self.version = version
         self.settings = settings
         self.apps = apps
         self.browsers = browsers
+        self.routines = routines
     }
 
     /// Every installable entry: apps first, then browsers.
@@ -191,7 +193,7 @@ extension Manifest {
         }
 
         var issues: [ManifestIssue] = []
-        let knownTopLevel: Set<String> = ["version", "settings", "apps", "browsers"]
+        let knownTopLevel: Set<String> = ["version", "settings", "apps", "browsers", "routines"]
         for (key, _) in pairs where !knownTopLevel.contains(key) {
             issues.append(ManifestIssue(severity: .warning, path: key, message: "unknown top-level key, ignored"))
         }
@@ -226,6 +228,8 @@ extension Manifest {
             .map(\.app)
         manifest.browsers = try parseList(root["browsers"], section: "browsers", isBrowser: true,
                                           issues: &issues, lines: &lines)
+
+        manifest.routines = try parseRoutines(root["routines"], issues: &issues)
 
         return LoadResult(manifest: manifest, issues: issues, entryLines: lines)
     }
@@ -470,6 +474,17 @@ extension Manifest {
             }
         }
         if settings != old.settings { lines.append("changes settings") }
+        let oldRoutines = Dictionary(old.routines.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        for routine in routines {
+            if let before = oldRoutines[routine.id] {
+                if before != routine { lines.append("changes routine \(routine.name)") }
+            } else {
+                lines.append("adds routine \(routine.name)")
+            }
+        }
+        for routine in old.routines where !routines.contains(where: { $0.id == routine.id }) {
+            lines.append("removes routine \(routine.name)")
+        }
         return lines
     }
 }

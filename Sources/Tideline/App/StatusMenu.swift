@@ -19,8 +19,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 
     private func setIcon() {
         guard let button = statusItem.button else { return }
-        button.image = NSImage(systemSymbolName: "sun.horizon", accessibilityDescription: "Tideline")
-        button.image?.isTemplate = true
+        button.image = TidelineGlyph.image()
         button.imagePosition = .imageLeading
         button.toolTip = "Tideline"
     }
@@ -55,14 +54,59 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         menu.removeAllItems()
         let settings = AppSettings.shared
 
+        addSwitcherItem()
         if settings.isEnabled(.capture) { addCaptureSection() }
+        addRoutinesSection()
         if settings.isEnabled(.browsers) { addBrowserSection() }
+        addGitHubSection()
         addGestureSection()
         if settings.isEnabled(.apps) { addAppsSection() }
 
         menu.addItem(.separator())
         menu.addItem(item("Settings…", #selector(openSettings), key: ","))
         menu.addItem(item("Quit Tideline", #selector(quit), key: "q"))
+    }
+
+    private func addSwitcherItem() {
+        let entry = item("Quick Switcher", #selector(openSwitcher))
+        entry.image = symbol("sparkle.magnifyingglass")
+        entry.attributedTitle = withShortcut("Quick Switcher", QuickSwitcherSettings.hotKey.displayString)
+        menu.addItem(entry)
+        if !delegate.switcherHotKeyRegistered {
+            menu.addItem(note("⚠︎ \(QuickSwitcherSettings.hotKey.displayString) is taken by another app"))
+        }
+    }
+
+    private func addRoutinesSection() {
+        let routines = delegate.routines
+        menu.addItem(NSMenuItem.sectionHeader(title: "Routines"))
+        if routines.routines.isEmpty {
+            menu.addItem(item("Add a Routine…", #selector(openRoutines)))
+        }
+        for routine in routines.routines {
+            let entry = item(routine.name, #selector(runRoutine(_:)))
+            entry.representedObject = routine.id
+            entry.image = symbol(routines.running == routine.id ? "hourglass" : "play.circle")
+            entry.isEnabled = routines.running == nil
+            menu.addItem(entry)
+        }
+        menu.addItem(.separator())
+    }
+
+    /// Accounts as gh last reported them; opening the menu asks again for next time.
+    private func addGitHubSection() {
+        let git = delegate.git
+        Task { await git.refresh() }
+        guard git.accounts.count > 1 else { return }
+        menu.addItem(NSMenuItem.sectionHeader(title: "GitHub Account"))
+        for account in git.accounts {
+            let entry = item(account.login, #selector(switchGitHub(_:)))
+            entry.representedObject = account.login
+            entry.image = symbol("person.crop.circle")
+            entry.state = account.active ? .on : .off
+            menu.addItem(entry)
+        }
+        menu.addItem(.separator())
     }
 
     private func addCaptureSection() {
@@ -194,6 +238,18 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     // MARK: Actions
 
     @objc private func captureRegion() { delegate.capture.beginCapture() }
+    @objc private func openSwitcher() { delegate.showSwitcher() }
+    @objc private func openRoutines() { delegate.showSettings(tab: .routines) }
+
+    @objc private func runRoutine(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? String, let routine = delegate.routines.routine(id: id) else { return }
+        Task { await delegate.routines.run(routine) }
+    }
+
+    @objc private func switchGitHub(_ sender: NSMenuItem) {
+        guard let login = sender.representedObject as? String else { return }
+        Task { await delegate.git.switchTo(login) }
+    }
 
     @objc private func makeDefault(_ sender: NSMenuItem) {
         guard let id = sender.representedObject as? String,

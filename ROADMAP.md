@@ -8,9 +8,9 @@ clear when to move on.
 | # | Feature | Status | Effort |
 | --- | --- | --- | --- |
 | 1 | [Rename to Tideline](#1-rename-to-tideline) | Done | — |
-| 2 | [GitHub accounts and git](#2-github-accounts-and-git) | Next | Medium |
-| 3 | [Work and personal contexts](#3-work-and-personal-contexts) | Planned | Medium |
-| 4 | [Quick switcher](#4-quick-switcher) | Planned | Medium |
+| 2 | [GitHub accounts and git](#2-github-accounts-and-git) | Switching done; owner-based credentials next | Medium |
+| 3 | [Work and personal contexts](#3-work-and-personal-contexts) | Done as Routines; Shortcuts action planned | — |
+| 4 | [Quick switcher](#4-quick-switcher) | Panel done; file search and Spotlight actions planned | Small |
 | 5 | [Install wizard and uninstall](#5-install-wizard-and-uninstall) | Uninstall done; wizard planned | Medium |
 | 6 | [Per-app uninstall](#6-per-app-uninstall) | Planned | Small to medium |
 | 7 | [Settings sync](#7-settings-sync) | Planned | Medium to large |
@@ -26,6 +26,15 @@ ran SuperApp moves over on first launch. Privacy permissions are granted again,
 since macOS ties them to the bundle identifier.
 
 ## 2. GitHub accounts and git
+
+**Done so far.** Settings → GitHub, the menu and the quick switcher list the
+`gh` accounts and switch the active one. Each account can carry a commit name
+and email, set as git's global identity when it becomes active. **Let git Use
+gh** runs `gh auth setup-git` (only when clicked), after which git in any
+terminal follows the active account. Routines can switch the account too.
+
+**Still to do:** answering git by repository owner, so no switching is needed
+at all; per-remote commit identity; the VS Code check (all below).
 
 **Goal.** Copy a clone command from GitHub (or press "Open with VS Code"),
 paste it into any terminal, whether Terminal, Ghostty or VS Code's, and it
@@ -67,6 +76,17 @@ email. Two accounts today (`Riptide879` and `greggd-asec`), three to five later.
 
 ## 3. Work and personal contexts
 
+**Done, as routines.** Settings → Routines edits named routines (Start Work,
+Stop Work, Open Apps) that quit, open, open hidden and hide apps, then
+optionally switch the default browser and GitHub account and run an Apple
+Shortcut. They live in the manifest, run from the menu, the quick switcher or
+`tideline://routine/<id>`, and a Shortcut with one Open URLs action keeps desktop
+buttons and Focus automations working. Apps missing on a Mac are skipped there.
+
+**Still to do:** a native "Run Routine" Shortcuts action (App Intents, below),
+and an explicit "not on this Mac" list per routine if skipping missing apps
+turns out not to be enough.
+
 **Goal.** Replace the Apple Shortcuts that open and close apps when Focus
 changes with contexts defined and edited in Tideline, so adding or dropping an
 app is a change in Tideline, not in another app.
@@ -100,6 +120,14 @@ either way, so contexts do not wait on it.
 specification. Exported `.shortcut` files or screenshots of each one are enough.
 
 ## 4. Quick switcher
+
+**Done so far.** ⌥Space (changeable; ⌘Space once Spotlight's is moved) opens a
+Spotlight-style panel: one-click rows for routines, default browser and GitHub
+account, with the active ones ticked, and a search over those and installed
+apps that hands off to Spotlight in its last row.
+
+**Still to do:** files in the search (`NSMetadataQuery`), and the same actions
+in the real Spotlight through App Intents.
 
 **Goal.** Press a shortcut and get a search panel like Spotlight, with a row of
 one-click switches above the results: context (Work or Personal), default
