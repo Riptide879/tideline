@@ -203,3 +203,14 @@ browsers:
   - name: Zen
     bundle_id: app.zen-browser.zen
     brew: zen
+
+routines:
+  # Edited in Tideline (Settings > Routines), which rewrites this section.
+  - name: Start Work
+    open: [1Password, Claude]
+    open_hidden: [Mail, Notion, Notion Calendar, Slack, WhatsApp, Zoom, Google Chrome]
+    github: work-account
+  - name: Stop Work
+    quit: [Mail, Notion, Notion Calendar, Slack, WhatsApp, Zoom, Google Chrome, 1Password, Claude]
+    github: Riptide879
+  - name: Open Apps
