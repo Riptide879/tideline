@@ -11,6 +11,9 @@ import TidelineCore
 ///     Tideline.app/Contents/MacOS/Tideline --catalog <search terms>
 ///     Tideline.app/Contents/MacOS/Tideline --add-homebrew
 ///     Tideline.app/Contents/MacOS/Tideline --uninstall-plan
+///     Tideline.app/Contents/MacOS/Tideline --routines [manifest.yaml]
+///     Tideline.app/Contents/MacOS/Tideline --set-routines <file with a routines: section>
+///     Tideline.app/Contents/MacOS/Tideline --run-routine <name or id> [manifest.yaml]
 ///     Tideline.app/Contents/MacOS/Tideline --install-to <folder> <id> [manifest.yaml]
 ///     Tideline.app/Contents/MacOS/Tideline --build-launcher <folder> <bundle id> <name> [icon]
 ///
@@ -37,6 +40,9 @@ enum CommandLineTool {
                 case "--uninstall-plan":
                     // What Settings → General → Uninstall would remove here; removes nothing.
                     Uninstaller.plan(launcherFolder: BrowserSettings.shared.launcherFolder).forEach { print("• \($0)") }
+                case "--routines": try await routines(manifestPath: args.dropFirst().first)
+                case "--set-routines" where args.count >= 2: try await setRoutines(from: args[1])
+                case "--run-routine" where args.count >= 2: try await runRoutine(args[1], manifestPath: args.dropFirst(2).first)
                 case "--catalog" where args.count >= 2: try await catalogSearch(args.dropFirst().joined(separator: " "))
                 case "--install-to" where args.count >= 3:
                     try await install(id: args[2], into: URL(fileURLWithPath: args[1]), manifestPath: args.dropFirst(3).first)
@@ -51,7 +57,7 @@ enum CommandLineTool {
                                                               in: URL(fileURLWithPath: args[1]))
                     print("built \(url.path)")
                 default:
-                    print("usage: Tideline --plan [manifest.yaml] | --fetch [url] | --edit-check [url] | --save-manifest <file> [url] [--sha SHA] | --add-mas <id>... | --add-homebrew | --uninstall-plan | --catalog <terms> | --install-to <folder> <id> [manifest.yaml] | --build-launcher <folder> <bundle id> <name> [icon]")
+                    print("usage: Tideline --plan [manifest.yaml] | --fetch [url] | --edit-check [url] | --save-manifest <file> [url] [--sha SHA] | --add-mas <id>... | --add-homebrew | --uninstall-plan | --routines [manifest.yaml] | --set-routines <file> | --run-routine <name> [manifest.yaml] | --catalog <terms> | --install-to <folder> <id> [manifest.yaml] | --build-launcher <folder> <bundle id> <name> [icon]")
                     status = 2
                 }
             } catch {
@@ -78,6 +84,65 @@ enum CommandLineTool {
         }
         let result = try Manifest.parse(String(contentsOf: url, encoding: .utf8))
         return (result.manifest, result.issues, url.path)
+    }
+
+    // MARK: --routines
+
+    /// What each routine would do on this Mac, without doing it: which app
+    /// every name finds, and which are missing here.
+    @MainActor
+    private static func routines(manifestPath: String?) async throws {
+        let manifest: Manifest
+        if let manifestPath {
+            manifest = try loadManifest(manifestPath).0
+        } else {
+            guard let source = AppsSettings.shared.manifestSource else { throw URLError(.badURL) }
+            manifest = try Manifest.parse(try await ManifestDocument.load(from: source).text).manifest
+        }
+        if manifest.routines.isEmpty { print("no routines") }
+        for routine in manifest.routines {
+            print("\(routine.name)  \(routine.link.absoluteString)")
+            for (app, action) in routine.steps {
+                let found = AppFinder.url(for: app)
+                print("  \(action.title.padding(toLength: 12, withPad: " ", startingAt: 0))\(app)\(found.map { " → \($0.path)" } ?? "  ✗ not on this Mac")")
+            }
+            if let browser = routine.browser { print("  browser     \(browser)") }
+            if let github = routine.github { print("  github      \(github)") }
+            if let shortcut = routine.shortcut { print("  shortcut    \(shortcut)") }
+        }
+    }
+
+    /// Runs one routine for real, as the menu would: from a file, or from the
+    /// manifest this Mac last synced.
+    @MainActor
+    private static func runRoutine(_ name: String, manifestPath: String?) async throws {
+        let apps = AppsModule()
+        let manifest: Manifest?
+        if let manifestPath {
+            manifest = try loadManifest(manifestPath).0
+        } else {
+            apps.store.loadLocal()
+            manifest = apps.store.manifest
+        }
+        let module = RoutinesModule(apps: apps, browsers: BrowsersModule(), git: GitAccountsModule())
+        let key = Manifest.slug(name)
+        guard let routine = manifest?.routines.first(where: { $0.id == key || Manifest.slug($0.name) == key }) else {
+            throw CocoaError(.fileNoSuchFile, userInfo: [NSLocalizedDescriptionKey: "No routine named '\(name)'"])
+        }
+        print(await module.run(routine))
+    }
+
+    /// Replaces the manifest's routines with those in a file, as the Routines
+    /// tab's Save does.
+    private static func setRoutines(from path: String) async throws {
+        guard let source = AppsSettings.shared.manifestSource else { throw URLError(.badURL) }
+        let parsed = try Manifest.parse(String(contentsOf: URL(fileURLWithPath: path), encoding: .utf8))
+        if let problem = parsed.issues.first(where: { $0.severity == .error }) { throw ManifestError.structure(problem.description) }
+        let routines = parsed.manifest.routines
+        _ = try await ManifestDocument.modify(source: source, message: "Update routines: \(routines.map(\.name).joined(separator: ", "))") {
+            try ManifestWriter.replacingRoutines(routines, in: $0)
+        }
+        print("saved \(routines.count) routine\(routines.count == 1 ? "" : "s") to \(source.absoluteString)")
     }
 
     // MARK: --plan

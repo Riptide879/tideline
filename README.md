@@ -10,6 +10,8 @@ productivity setup that used to be three projects and a handful of scripts:
 | **Trackpad Edges** | Hold a modifier and slide along a trackpad edge for volume, brightness and keyboard backlight | EdgeSlide |
 | **Default Browser** | Switch the default browser from the menu bar, with per-browser icons and "Set X Default" launcher apps | `set-default-browser.applescript` + `build-browser-applets.sh` |
 | **App Manager** | Keeps the apps listed in a YAML file on GitHub installed on every Mac. An MDM-lite for your own machines | new |
+| **Routines** | Start Work, Stop Work and the like: open, hide and quit sets of apps, switch the default browser and GitHub account, run a Shortcut | Apple Shortcuts |
+| **Quick Switcher** | ⌥Space: search apps, and one click for a routine, the default browser or the GitHub account | new |
 
 Each module can be switched off in **Settings → General**. A switched-off module
 registers nothing: no hotkey, no trackpad reader, no timer.
@@ -30,6 +32,17 @@ make install        # builds build/Tideline.app, copies it to /Applications, ope
 
 Other targets: `make app` (build only), `make run` (build and open from
 `build/`), `make test`, `make icon`, `make clean`.
+
+### Icon
+
+The icon is [`Resources/Tideline.icon`](Resources/Tideline.icon), an Icon
+Composer document: a sun setting on a wave, in glass layers over a coral to plum
+gradient, with its own darker gradient for dark mode. macOS draws every
+appearance from it (light, dark, clear and tinted) at every size. `make app`
+compiles it with `actool`, which comes with Xcode; without Xcode the build uses
+`Resources/AppIcon.icns`, which `make icon` refreshes. The menu-bar icon is the
+same sun and wave drawn as a template image, so it follows the menu bar's
+light or dark appearance.
 
 ### Signing
 
@@ -365,13 +378,75 @@ rebuilds that browser's launcher if one exists.
 | Link | Does |
 | --- | --- |
 | `tideline://browser/<bundle id or manifest id>` | Makes that browser the default |
+| `tideline://routine/<id>` | Runs a routine, such as `start-work` |
+| `tideline://switcher` | Opens or closes the quick switcher |
 | `tideline://capture` | Starts a region capture |
 | `tideline://sync` | Re-reads the manifest |
 | `tideline://manifest` | Opens the manifest editor |
 | `tideline://catalog/<terms>` | Opens Add Apps, optionally searching |
-| `tideline://settings/<general\|capture\|gestures\|browsers\|apps>` | Opens Settings |
+| `tideline://settings/<general\|capture\|gestures\|browsers\|apps\|routines\|github>` | Opens Settings |
 
 The same links work from Raycast, Shortcuts or `open tideline://browser/safari`.
+
+---
+
+## Quick Switcher
+
+**⌥Space** (change it in **Settings → Routines**) opens a panel where Spotlight
+would be. Empty, it shows one-click rows for each routine, the default browser
+and the GitHub account, with what is active ticked. Typing searches those and
+the apps in `/Applications`; ↑↓ and ↩ pick, Esc closes, and the last row hands
+the search to Spotlight.
+
+To put it on ⌘Space, first move Spotlight's own shortcut in System Settings →
+Keyboard → Keyboard Shortcuts → Spotlight, then record ⌘Space in Tideline.
+
+## Routines
+
+A routine is a named set of changes made together, edited in **Settings →
+Routines**:
+
+- apps to **quit**, **open**, **open hidden** (launched without a window in the
+  way, or hidden if already running) and **hide**, run in that order
+- then, optionally, a **default browser**, a **GitHub account** to make active,
+  and an **Apple Shortcut** to run (to turn a Focus on, say)
+
+Routines live in the manifest, so both Macs share them and Save is a commit.
+Apps are named as Finder shows them; one missing on a Mac is skipped there and
+named in the report. Run one from the quick switcher, the menu, **Run Now** in
+Settings, or its link, which is how Shortcuts, a Focus automation, a desktop
+button or Raycast runs it: a Shortcut with one **Open URLs** action set to
+`tideline://routine/start-work`.
+
+```yaml
+routines:
+  - name: Start Work
+    open: [1Password, Claude]
+    open_hidden: [Mail, Notion, Notion Calendar, Slack, WhatsApp, Zoom, Google Chrome]
+    github: work-account
+  - name: Stop Work
+    quit: [Mail, Notion, Notion Calendar, Slack, WhatsApp, Zoom, Google Chrome, 1Password, Claude]
+    github: Riptide879
+```
+
+Settings rewrites the whole `routines:` section when it saves, so comments
+inside that section are not kept; the rest of the file is left alone. Any web
+page can open a `tideline://` link, though browsers ask first; a routine only
+does what it lists.
+
+## GitHub accounts
+
+**Settings → GitHub** lists the accounts the GitHub CLI is signed in to
+(`gh auth login` adds one) and switches the active one, as do the menu and the
+quick switcher. Each account can carry a commit name and email (**Use GitHub
+No-Reply** fills in the private address); switching sets them as git's global
+`user.name` and `user.email`.
+
+Switching changes what `gh` uses. For `git clone`, `pull` and `push` in any
+terminal to follow, git has to ask `gh` for github.com logins, which **Let git
+Use gh** arranges (`gh auth setup-git`, two lines in `~/.gitconfig`). Until then
+git keeps whatever its own credential helper saved, usually one account in the
+Keychain. Tideline never changes that on its own.
 
 ---
 
@@ -390,6 +465,9 @@ $B --add-mas 1451685025 [more IDs or apps.apple.com links]
 $B --catalog <search terms>
 $B --add-homebrew
 $B --uninstall-plan
+$B --routines [manifest.yaml]
+$B --set-routines routines.yaml
+$B --run-routine "Start Work" [manifest.yaml]
 $B --install-to /tmp/test-apps thaw [manifest.yaml]
 $B --build-launcher /tmp/launchers com.brave.Browser Brave [icon.png]
 ```
@@ -410,9 +488,12 @@ $B --build-launcher /tmp/launchers com.brave.Browser Brave [icon.png]
   the app in a scratch folder and leaves Launch Services alone. Homebrew sources
   are skipped.
 - `--build-launcher` builds one launcher, optionally with an icon.
+- `--routines` lists each routine's steps and the app every name finds on this
+  Mac, changing nothing. `--set-routines` replaces the manifest's routines with
+  those in a file, as Save does. `--run-routine` runs one for real.
 
 `make test` runs the unit tests for the YAML reader, manifest validation,
-release-asset selection and version comparison.
+routines, release-asset selection and version comparison.
 
 Logs: `/usr/bin/log stream --level info --predicate 'subsystem == "com.tideline.app"'`
 (the full path matters in zsh, where `log` is a builtin). Trackpad diagnostics
@@ -431,6 +512,7 @@ Sources/TidelineCore/        no AppKit, unit tested:
   YAML.swift                   the YAML subset reader
   Manifest.swift               entries, sources, validation
   GitHubRelease.swift          which release file to download
+  Routines.swift               routines: parsing, writing the section back
   Inventory.swift, Versions.swift, ManifestLocation.swift
 Sources/Tideline/
   App/                       entry point, delegate, menu, links, CLI commands
@@ -440,6 +522,9 @@ Sources/Tideline/
   Modules/Gestures/          EdgeSlide, unchanged apart from naming
   Modules/Browsers/          switching, icons, launchers
   Modules/Apps/              manifest sync, locating, downloading, installing
+  Modules/Routines/          running routines, finding apps by name
+  Modules/Git/               gh accounts, switching, commit identities
+Resources/Tideline.icon      the app icon (Icon Composer), compiled by actool
 tools/IconGen/               the icon generator shared with Glimpse and EdgeSlide
 ```
 

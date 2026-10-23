@@ -5,7 +5,7 @@ import SwiftUI
 /// Which Settings tab is showing; the menu can open straight to one.
 final class SettingsRouter: ObservableObject {
     enum Tab: String, CaseIterable {
-        case general, capture, gestures, browsers, apps
+        case general, capture, gestures, browsers, apps, routines, github
     }
 
     @Published var tab: Tab = .general
@@ -20,6 +20,8 @@ final class SettingsWindowController: NSWindowController {
             .environmentObject(delegate.apps)
             .environmentObject(delegate.apps.store)
             .environmentObject(delegate.settings)
+            .environmentObject(delegate.routines)
+            .environmentObject(delegate.git)
         let host = NSHostingController(rootView: root)
         let window = NSWindow(contentViewController: host)
         window.title = "Tideline Settings"
@@ -57,6 +59,12 @@ struct SettingsView: View {
             AppsTab()
                 .tabItem { Label("Apps", systemImage: Module.apps.symbol) }
                 .tag(SettingsRouter.Tab.apps)
+            RoutinesTab(delegate: delegate)
+                .tabItem { Label("Routines", systemImage: "play.circle") }
+                .tag(SettingsRouter.Tab.routines)
+            GitHubTab()
+                .tabItem { Label("GitHub", systemImage: "person.2.circle") }
+                .tag(SettingsRouter.Tab.github)
         }
         .padding(.top, 4)
         .frame(minWidth: 680, minHeight: 480)

@@ -8,8 +8,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let gestures = GesturesModule()
     let browsers = BrowsersModule()
     let apps = AppsModule()
+    let git = GitAccountsModule()
+    lazy var routines = RoutinesModule(apps: apps, browsers: browsers, git: git)
     let settings = AppSettings.shared
     let router = SettingsRouter()
+    private lazy var switcher = QuickSwitcherController(
+        model: QuickSwitcherModel(routines: routines, browsers: browsers, git: git)
+    )
+    /// Its own id, so it and the capture hotkey can both be registered.
+    private let switcherHotKey = HotKeyManager(id: 2)
+    private(set) var switcherHotKeyRegistered = false
 
     private var statusMenu: StatusMenu?
     private var settingsWindow: SettingsWindowController?
@@ -43,6 +51,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         LegacyImport.importSettingsIfNeeded()
         statusMenu = StatusMenu(delegate: self)
         wireModules()
+        switcherShortcutChanged()
+        Task { await git.refresh() }
 
         // Glimpse and EdgeSlide would fight the capture hotkey and the trackpad
         // reader, so settle that before either module starts.
@@ -174,8 +184,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: Links
 
     /// `tideline://browser/<bundle id>` switches the default browser (what the
-    /// launchers open); `capture`, `sync`, `manifest` (the editor), `catalog`
-    /// (Add Apps) and `settings` do what they say.
+    /// launchers open); `routine/<id>` runs a routine (what a Shortcut or Focus
+    /// automation opens); `capture`, `sync`, `manifest` (the editor), `catalog`
+    /// (Add Apps), `switcher` and `settings` do what they say.
     /// Installing is deliberately not reachable from a link: a web page can
     /// open one.
     @objc private func handleURLEvent(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
@@ -200,6 +211,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case "capture":
             guard settings.isEnabled(.capture) else { return NSSound.beep() }
             capture.beginCapture()
+        case "routine":
+            guard let target, let routine = routines.routine(id: target) else {
+                Log.app.error("No routine \(target ?? "", privacy: .public)")
+                return NSSound.beep()
+            }
+            Task { await routines.run(routine) }
+        case "switcher":
+            // Like its shortcut, the link opens it or closes it.
+            switcher.toggle()
         case "sync":
             Task { await apps.sync() }
         case "manifest":
@@ -229,6 +249,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// `tideline://diagnose/browser-dialog/<bundle id>` asks macOS to switch
     /// to that browser and then presses Keep, which tests the dialog search
     /// without changing anything, and writes the dialog's structure to a file.
+    /// `diagnose/snapshot/switcher[/<search>]` and `diagnose/snapshot/settings/<tab>`
+    /// open that window and save a picture of it (see `Snapshot`).
     /// Off unless `defaults write com.tideline.app debug.diagnostics -bool YES`,
     /// since any web page can open a tideline:// link.
     private func diagnose(_ url: URL) {
@@ -237,11 +259,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         let parts = url.pathComponents.filter { $0 != "/" }
+        if parts.first == "snapshot", parts.count >= 2 { return snapshot(Array(parts.dropFirst())) }
         guard parts.first == "browser-dialog", parts.count >= 2 else { return }
         let bundleID = parts[1]
         Task.detached {
             let outcome = await DefaultBrowser.set(bundleID, answer: .keep)
             Log.browsers.info("Diagnostic for \(bundleID, privacy: .public): \(String(describing: outcome), privacy: .public)")
+        }
+    }
+
+    private func snapshot(_ parts: [String]) {
+        let window: NSWindow?
+        switch parts[0] {
+        case "switcher":
+            if !switcher.isVisible { switcher.show() }
+            switcher.model.query = parts.dropFirst().joined(separator: " ")
+            window = switcher.window
+        case "settings":
+            showSettings(tab: parts.dropFirst().first.flatMap(SettingsRouter.Tab.init(rawValue:)) ?? .general)
+            window = settingsWindow?.window
+        default:
+            return
+        }
+        guard let window else { return }
+        let name = parts.joined(separator: "-")
+        Task {
+            // Let it draw, and fetch anything it shows.
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            do {
+                let file = try await Snapshot.capture(window, name: name)
+                Log.app.info("Snapshot saved to \(file.path, privacy: .public)")
+            } catch {
+                Log.app.error("Snapshot failed: \(error.localizedDescription, privacy: .public)")
+            }
         }
     }
 
@@ -263,5 +313,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// The hotkey changed in Settings.
     func captureShortcutChanged() {
         capture.registerHotKey()
+    }
+
+    func switcherShortcutChanged() {
+        switcherHotKeyRegistered = switcherHotKey.register(QuickSwitcherSettings.hotKey) { [weak self] in
+            self?.switcher.toggle()
+        }
+    }
+
+    func showSwitcher() {
+        switcher.show()
     }
 }
