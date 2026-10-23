@@ -6,15 +6,20 @@ productivity setup that used to be three projects and a handful of scripts:
 
 | Module | What it does | Was |
 | --- | --- | --- |
-| **Screen Capture** | Hotkey, drag a region, annotate, copy or save | Glimpse |
+| **Screen Capture** | Hotkey, drag a region, annotate (arrows, text, counters, emoji, blur), copy or save | Glimpse |
 | **Trackpad Edges** | Hold a modifier and slide along a trackpad edge for volume, brightness and keyboard backlight | EdgeSlide |
 | **Default Browser** | Switch the default browser from the menu bar, with per-browser icons and "Set X Default" launcher apps | `set-default-browser.applescript` + `build-browser-applets.sh` |
 | **App Manager** | Keeps the apps listed in a YAML file on GitHub installed on every Mac. An MDM-lite for your own machines | new |
 | **Routines** | Start Work, Stop Work and the like: open, hide and quit sets of apps, switch the default browser and GitHub account, run a Shortcut | Apple Shortcuts |
-| **Quick Switcher** | ⌥Space: search apps, and one click for a routine, the default browser or the GitHub account | new |
+| **Quick Switcher** | ⌥Space: one click for a routine, the default browser or the GitHub account, above a search that finds apps and asks Apple Intelligence | new |
 
-Each module can be switched off in **Settings → General**. A switched-off module
-registers nothing: no hotkey, no trackpad reader, no timer.
+Everything is managed in the **Tideline window** (**Open Tideline…** in the menu,
+or ⌘, while it is open): a sidebar with About, General, Routines & Switcher,
+Default Browser, GitHub Accounts, App Manager, Screen Capture and Trackpad Edges.
+"Settings → X" below means that page. Each component has an on/off switch at the
+top of its page; one that is off registers nothing: no hotkey, no trackpad
+reader, no timer. **About** explains what each part does and what Tideline is
+built for.
 
 Requires macOS 14 or later. Built on Apple silicon; no dependencies beyond Xcode
 or the Command Line Tools. Where it is headed is in [ROADMAP.md](ROADMAP.md).
@@ -390,13 +395,34 @@ The same links work from Raycast, Shortcuts or `open tideline://browser/safari`.
 
 ---
 
+## Screen Capture
+
+The capture shortcut (⌘. unless changed) freezes the screen; drag a region and
+the editor opens with Select, Draw, Line, Arrow, Rectangle, Ellipse,
+Highlight, Text, Counter, Emoji, Blur, Pixelate and Crop, then Copy or Save.
+
+The **Emoji** button shows the emoji it will place. Click it for a picker
+(recent picks, a set chosen for marking up screenshots, and a field that takes
+any emoji from ⌃⌘Space), then click the capture to stamp it. It lands
+selected, so drag it into place or size it with the width slider.
+
 ## Quick Switcher
 
-**⌥Space** (change it in **Settings → Routines**) opens a panel where Spotlight
-would be. Empty, it shows one-click rows for each routine, the default browser
-and the GitHub account, with what is active ticked. Typing searches those and
-the apps in `/Applications`; ↑↓ and ↩ pick, Esc closes, and the last row hands
-the search to Spotlight.
+**⌥Space** (change it in **Settings → Routines & Switcher**) opens a panel where
+Spotlight would be. Across the top, three columns of one-click switches:
+routines, the default browser and the GitHub account, with what is active
+ticked. Below them is the search box. Typing finds those switches and the apps
+in `/Applications`, and offers to **Ask Apple Intelligence**; ↑↓ and ↩ pick, Esc
+closes.
+
+Asking streams the answer into the panel from Apple Intelligence's on-device
+model, the one Siri uses (Siri itself cannot be embedded in another app). It
+knows your routines, browsers and GitHub accounts, so "what does Start Work do?"
+works, and a follow-up can build on the answer before it until the panel
+closes. Nothing leaves the Mac. A question (ending in "?", starting with "how" or
+"what", or several words that match no app) puts Ask first, so ↩ answers it. It
+needs macOS 26 or later with Apple Intelligence turned on; otherwise the row says
+why.
 
 To put it on ⌘Space, first move Spotlight's own shortcut in System Settings →
 Keyboard → Keyboard Shortcuts → Spotlight, then record ⌘Space in Tideline.
@@ -499,6 +525,13 @@ Logs: `/usr/bin/log stream --level info --predicate 'subsystem == "com.tideline.
 (the full path matters in zsh, where `log` is a builtin). Trackpad diagnostics
 are written to `~/Library/Caches/com.tideline.app/gestures-status.json`.
 
+Pictures of the windows, for checking a layout: with
+`defaults write com.tideline.app debug.diagnostics -bool YES`, the links
+`tideline://diagnose/snapshot/switcher[/ask]/<text>`,
+`…/snapshot/settings/<page>` and `…/snapshot/editor` open that window and save
+just it (no other app) to `~/Library/Caches/com.tideline.app/snapshot-*.png`.
+Turn diagnostics off again afterwards; any web page can open a `tideline://` link.
+
 ---
 
 ## Layout
@@ -523,6 +556,7 @@ Sources/Tideline/
   Modules/Browsers/          switching, icons, launchers
   Modules/Apps/              manifest sync, locating, downloading, installing
   Modules/Routines/          running routines, finding apps by name
+  Modules/Switcher/          the quick switcher panel and Apple Intelligence answers
   Modules/Git/               gh accounts, switching, commit identities
 Resources/Tideline.icon      the app icon (Icon Composer), compiled by actool
 tools/IconGen/               the icon generator shared with Glimpse and EdgeSlide

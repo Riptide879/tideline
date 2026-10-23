@@ -2,10 +2,76 @@ import AppKit
 import Combine
 import SwiftUI
 
-/// Which Settings tab is showing; the menu can open straight to one.
+/// Which page of the Tideline window is showing; the menu and links can open
+/// straight to one.
 final class SettingsRouter: ObservableObject {
-    enum Tab: String, CaseIterable {
-        case general, capture, gestures, browsers, apps, routines, github
+    enum Tab: String, CaseIterable, Identifiable {
+        case about, general, routines, browsers, github, apps, capture, gestures
+
+        var id: String { rawValue }
+
+        var title: String {
+            switch self {
+            case .about: return "About Tideline"
+            case .general: return "General"
+            case .routines: return "Routines & Switcher"
+            case .browsers: return "Default Browser"
+            case .github: return "GitHub Accounts"
+            case .apps: return "App Manager"
+            case .capture: return "Screen Capture"
+            case .gestures: return "Trackpad Edges"
+            }
+        }
+
+        var subtitle: String {
+            switch self {
+            case .about: return "What Tideline is for, and how it works."
+            case .general: return "Components, permissions, startup and uninstalling."
+            case .routines: return "Start Work, Stop Work and the rest, and the ⌥Space quick switcher."
+            case .browsers: return Module.browsers.summary
+            case .github: return "Switch gh and git between your GitHub accounts."
+            case .apps: return Module.apps.summary
+            case .capture: return Module.capture.summary
+            case .gestures: return Module.gestures.summary
+            }
+        }
+
+        var symbol: String {
+            switch self {
+            case .about: return "info"
+            case .general: return "gearshape.fill"
+            case .routines: return "play.fill"
+            case .browsers: return "globe"
+            case .github: return "person.2.fill"
+            case .apps: return "square.and.arrow.down.fill"
+            case .capture: return "camera.viewfinder"
+            case .gestures: return "hand.draw.fill"
+            }
+        }
+
+        var tint: Color {
+            switch self {
+            case .about: return Color(red: 0.84, green: 0.25, blue: 0.53)
+            case .general: return .gray
+            case .routines: return .orange
+            case .browsers: return .blue
+            case .github: return Color(white: 0.2)
+            case .apps: return .green
+            case .capture: return .purple
+            case .gestures: return .teal
+            }
+        }
+
+        /// The component a page turns on and off, if it is one.
+        var module: Module? {
+            switch self {
+            case .browsers: return .browsers
+            case .apps: return .apps
+            case .capture: return .capture
+            case .gestures: return .gestures
+            default: return nil
+            }
+        }
     }
 
     @Published var tab: Tab = .general
@@ -24,14 +90,17 @@ final class SettingsWindowController: NSWindowController {
             .environmentObject(delegate.git)
         let host = NSHostingController(rootView: root)
         let window = NSWindow(contentViewController: host)
-        window.title = "Tideline Settings"
-        window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
-        window.setContentSize(NSSize(width: 760, height: 600))
-        window.contentMinSize = NSSize(width: 680, height: 480)
+        window.title = "Tideline"
+        window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
+        window.toolbarStyle = .unified
+        window.setContentSize(NSSize(width: 940, height: 660))
+        window.contentMinSize = NSSize(width: 840, height: 540)
         window.isReleasedWhenClosed = false
-        window.setFrameAutosaveName("TidelineSettings")
+        window.setFrameAutosaveName("TidelineWindow")
         super.init(window: window)
-        if !window.setFrameUsingName("TidelineSettings") { window.center() }
+        if !window.setFrameUsingName("TidelineWindow") { window.center() }
     }
 
     @available(*, unavailable)
@@ -41,33 +110,132 @@ final class SettingsWindowController: NSWindowController {
 struct SettingsView: View {
     let delegate: AppDelegate
     @EnvironmentObject private var router: SettingsRouter
+    @EnvironmentObject private var settings: AppSettings
+
+    private let groups: [(title: String?, tabs: [SettingsRouter.Tab])] = [
+        (nil, [.about, .general]),
+        ("Switching", [.routines, .browsers, .github]),
+        ("Tools", [.apps, .capture, .gestures]),
+    ]
 
     var body: some View {
-        TabView(selection: $router.tab) {
-            GeneralTab(delegate: delegate)
-                .tabItem { Label("General", systemImage: "gearshape") }
-                .tag(SettingsRouter.Tab.general)
-            CaptureTab(delegate: delegate)
-                .tabItem { Label("Capture", systemImage: Module.capture.symbol) }
-                .tag(SettingsRouter.Tab.capture)
-            GesturesTab(delegate: delegate)
-                .tabItem { Label("Trackpad", systemImage: Module.gestures.symbol) }
-                .tag(SettingsRouter.Tab.gestures)
-            BrowsersTab()
-                .tabItem { Label("Browsers", systemImage: Module.browsers.symbol) }
-                .tag(SettingsRouter.Tab.browsers)
-            AppsTab()
-                .tabItem { Label("Apps", systemImage: Module.apps.symbol) }
-                .tag(SettingsRouter.Tab.apps)
-            RoutinesTab(delegate: delegate)
-                .tabItem { Label("Routines", systemImage: "play.circle") }
-                .tag(SettingsRouter.Tab.routines)
-            GitHubTab()
-                .tabItem { Label("GitHub", systemImage: "person.2.circle") }
-                .tag(SettingsRouter.Tab.github)
+        NavigationSplitView {
+            List(selection: Binding(get: { router.tab }, set: { if let tab = $0 { router.tab = tab } })) {
+                ForEach(groups, id: \.tabs) { group in
+                    Section {
+                        ForEach(group.tabs) { tab in
+                            HStack {
+                                Label {
+                                    Text(tab == .about ? "About" : tab.title)
+                                } icon: {
+                                    IconTile(symbol: tab.symbol, tint: tab.tint, size: 22)
+                                }
+                                Spacer()
+                                if let module = tab.module, !settings.isEnabled(module) {
+                                    Text("Off").font(.caption2).foregroundStyle(.secondary)
+                                }
+                            }
+                            .tag(tab)
+                        }
+                    } header: {
+                        if let title = group.title { Text(title) }
+                    }
+                }
+            }
+            .listStyle(.sidebar)
+            .safeAreaInset(edge: .top) { brand }
+            .navigationSplitViewColumnWidth(min: 210, ideal: 230, max: 280)
+        } detail: {
+            VStack(spacing: 0) {
+                PaneHeader(tab: router.tab)
+                Divider()
+                page.frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
         }
-        .padding(.top, 4)
-        .frame(minWidth: 680, minHeight: 480)
+        .frame(minWidth: 840, minHeight: 540)
+    }
+
+    /// The logo and name at the top of the sidebar.
+    private var brand: some View {
+        HStack(spacing: 10) {
+            Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 42, height: 42)
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Tideline").font(.title3.weight(.semibold))
+                Text("Version \(AboutPage.version)").font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 8)
+        .padding(.bottom, 10)
+    }
+
+    @ViewBuilder private var page: some View {
+        switch router.tab {
+        case .about: AboutPage(delegate: delegate)
+        case .general: GeneralTab(delegate: delegate)
+        case .routines: RoutinesTab(delegate: delegate)
+        case .browsers: BrowsersTab()
+        case .github: GitHubTab()
+        case .apps: AppsTab()
+        case .capture: CaptureTab(delegate: delegate)
+        case .gestures: GesturesTab(delegate: delegate)
+        }
+    }
+}
+
+extension View {
+    /// A form footer: small, secondary, and left-aligned, which grouped forms
+    /// otherwise right-align when it wraps.
+    func footnote() -> some View {
+        font(.caption)
+            .foregroundStyle(.secondary)
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// A rounded, coloured square holding a symbol, as System Settings uses.
+struct IconTile: View {
+    let symbol: String
+    let tint: Color
+    var size: CGFloat = 22
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: size * 0.27, style: .continuous)
+            .fill(tint.gradient)
+            .frame(width: size, height: size)
+            .overlay(
+                Image(systemName: symbol)
+                    .font(.system(size: size * 0.5, weight: .semibold))
+                    .foregroundStyle(.white)
+            )
+    }
+}
+
+/// The top of each page: what it is, and the switch for its component.
+private struct PaneHeader: View {
+    let tab: SettingsRouter.Tab
+    @EnvironmentObject private var settings: AppSettings
+
+    var body: some View {
+        HStack(spacing: 14) {
+            IconTile(symbol: tab.symbol, tint: tab.tint, size: 40)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(tab.title).font(.title2.weight(.semibold))
+                Text(tab.subtitle).font(.callout).foregroundStyle(.secondary).lineLimit(2)
+            }
+            Spacer()
+            if let module = tab.module {
+                Toggle(isOn: Binding(get: { settings.isEnabled(module) }, set: { settings.setEnabled(module, $0) })) {
+                    Text(settings.isEnabled(module) ? "On" : "Off").foregroundStyle(.secondary)
+                }
+                .toggleStyle(.switch)
+                .help("Turn \(module.title) on or off")
+            }
+        }
+        .padding(.horizontal, 24)
+        .padding(.vertical, 16)
     }
 }
 
@@ -82,7 +250,7 @@ struct GeneralTab: View {
 
     var body: some View {
         Form {
-            Section("Modules") {
+            Section("Components") {
                 ForEach(Module.allCases) { module in
                     Toggle(isOn: Binding(
                         get: { _ = tick; return settings.isEnabled(module) },
@@ -94,7 +262,9 @@ struct GeneralTab: View {
                                 Text(module.summary).font(.caption).foregroundStyle(.secondary)
                             }
                         } icon: {
-                            Image(systemName: module.symbol)
+                            if let tab = SettingsRouter.Tab.allCases.first(where: { $0.module == module }) {
+                                IconTile(symbol: tab.symbol, tint: tab.tint, size: 26)
+                            }
                         }
                     }
                 }
@@ -122,7 +292,7 @@ struct GeneralTab: View {
                 Text("Permissions")
             } footer: {
                 Text("A new Screen Recording grant takes effect after Tideline is quit and reopened.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .footnote()
             }
 
             Section("Startup") {

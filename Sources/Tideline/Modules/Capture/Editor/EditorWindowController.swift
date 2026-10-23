@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 
 /// Editor window. Handles its own key equivalents because Tideline is an
 /// accessory app and therefore has no menu bar to route them.
@@ -25,6 +26,7 @@ final class EditorWindowController: NSWindowController {
     private var undoButton: NSButton!
     private var redoButton: NSButton!
     private var statusLabel: NSTextField!
+    private var emojiPopover: NSPopover?
 
     /// Called when the window closes, so the app can drop its reference.
     var onClose: (() -> Void)?
@@ -95,7 +97,7 @@ final class EditorWindowController: NSWindowController {
 
         let tools: [ToolKind] = [
             .select, .pen, .line, .arrow, .rectangle, .ellipse,
-            .highlight, .text, .counter, .blur, .pixelate, .crop,
+            .highlight, .text, .counter, .emoji, .blur, .pixelate, .crop,
         ]
         let toolStack = NSStackView(views: tools.map(makeToolButton))
         toolStack.spacing = 2
@@ -166,6 +168,11 @@ final class EditorWindowController: NSWindowController {
         button.toolTip = tool.title
         button.tag = ToolKind.allCases.firstIndex(of: tool) ?? 0
         button.widthAnchor.constraint(equalToConstant: 28).isActive = true
+        if tool == .emoji {
+            // Shows the emoji it will place; clicking it again offers others.
+            button.image = EmojiPickerView.image(for: canvas.emoji)
+            button.toolTip = "Emoji: click to choose, then click the image to place it"
+        }
         toolButtons[tool] = button
         return button
     }
@@ -223,6 +230,32 @@ final class EditorWindowController: NSWindowController {
     @objc private func toolButtonTapped(_ sender: NSButton) {
         let tool = ToolKind.allCases[sender.tag]
         selectTool(tool)
+        if tool == .emoji { showEmojiPicker(from: sender) }
+    }
+
+    private func showEmojiPicker(from button: NSButton) {
+        emojiPopover?.close()
+        let popover = NSPopover()
+        popover.behavior = .transient
+        popover.contentViewController = NSHostingController(rootView: EmojiPickerView(
+            recent: CapturePreferences.shared.recentEmoji
+        ) { [weak self] emoji in
+            self?.choose(emoji: emoji)
+        })
+        // Below the button, whichever way its coordinates run.
+        popover.show(relativeTo: button.bounds, of: button, preferredEdge: button.isFlipped ? .maxY : .minY)
+        emojiPopover = popover
+    }
+
+    private func choose(emoji: String) {
+        canvas.emoji = emoji
+        var recent = CapturePreferences.shared.recentEmoji
+        recent.removeAll { $0 == emoji }
+        CapturePreferences.shared.recentEmoji = [emoji] + recent
+        toolButtons[.emoji]?.image = EmojiPickerView.image(for: emoji)
+        emojiPopover?.close()
+        emojiPopover = nil
+        selectTool(.emoji)
     }
 
     /// - Parameter remember: false when the editor is restoring state or
@@ -345,6 +378,23 @@ final class EditorWindowController: NSWindowController {
             close(); return true
         default:
             return false
+        }
+    }
+
+    var emojiPickerWindow: NSWindow? { emojiPopover?.contentViewController?.view.window }
+
+    /// Diagnostics: places a few emoji the way clicks do, then opens the picker.
+    func demonstrateEmoji() {
+        let size = editorDocument.pixelSize
+        let chosen = canvas.emoji
+        for (index, emoji) in ["👍", "🐛", "🚀"].enumerated() {
+            canvas.emoji = emoji
+            canvas.placeEmoji(at: CGPoint(x: size.width * CGFloat(index + 1) / 4, y: size.height * 0.6))
+        }
+        canvas.emoji = chosen
+        if let button = toolButtons[.emoji] {
+            selectTool(.emoji, remember: false)
+            showEmojiPicker(from: button)
         }
     }
 

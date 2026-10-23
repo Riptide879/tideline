@@ -249,8 +249,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// `tideline://diagnose/browser-dialog/<bundle id>` asks macOS to switch
     /// to that browser and then presses Keep, which tests the dialog search
     /// without changing anything, and writes the dialog's structure to a file.
-    /// `diagnose/snapshot/switcher[/<search>]` and `diagnose/snapshot/settings/<tab>`
-    /// open that window and save a picture of it (see `Snapshot`).
+    /// `diagnose/snapshot/switcher[/<search>]`, `diagnose/snapshot/settings/<tab>`
+    /// and `diagnose/snapshot/editor` (a sample capture with emoji placed) open
+    /// that window and save a picture of it (see `Snapshot`).
     /// Off unless `defaults write com.tideline.app debug.diagnostics -bool YES`,
     /// since any web page can open a tideline:// link.
     private func diagnose(_ url: URL) {
@@ -273,25 +274,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         switch parts[0] {
         case "switcher":
             if !switcher.isVisible { switcher.show() }
-            switcher.model.query = parts.dropFirst().joined(separator: " ")
+            // switcher/ask/<question> also asks it, as ↩ would.
+            let asking = parts.count > 2 && parts[1] == "ask"
+            switcher.model.query = parts.dropFirst(asking ? 2 : 1).joined(separator: " ")
+            if asking { switcher.model.activate(.ask(switcher.model.query)) }
             window = switcher.window
         case "settings":
             showSettings(tab: parts.dropFirst().first.flatMap(SettingsRouter.Tab.init(rawValue:)) ?? .general)
             window = settingsWindow?.window
+        case "editor":
+            guard let sample = Snapshot.sampleCapture() else { return }
+            let editor = capture.openEditor(sample)
+            editor.demonstrateEmoji()
+            window = editor.window
         default:
             return
         }
         guard let window else { return }
         let name = parts.joined(separator: "-")
         Task {
-            // Let it draw, and fetch anything it shows.
-            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            // Let it draw, and fetch anything it shows; an answer takes longer.
+            let wait: UInt64 = parts.count > 1 && parts[1] == "ask" ? 10 : 1
+            try? await Task.sleep(nanoseconds: wait * 1_500_000_000)
             do {
                 let file = try await Snapshot.capture(window, name: name)
                 Log.app.info("Snapshot saved to \(file.path, privacy: .public)")
             } catch {
                 Log.app.error("Snapshot failed: \(error.localizedDescription, privacy: .public)")
             }
+            // The picker is a window of its own.
+            if let picker = (window.windowController as? EditorWindowController)?.emojiPickerWindow {
+                _ = try? await Snapshot.capture(picker, name: name + "-picker")
+            }
+            // A sample editor is only there for the picture.
+            if parts[0] == "editor" { window.close() }
         }
     }
 

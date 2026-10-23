@@ -1,10 +1,9 @@
 import AppKit
 import ScreenCaptureKit
 
-/// Diagnostics: a PNG of one of Tideline's windows as it looks on screen,
-/// blur and all, for checking a layout without someone looking at it. Uses
-/// Tideline's own Screen Recording grant, or without one, the window's views
-/// drawn by themselves (no blur behind them).
+/// Diagnostics: a PNG of one of Tideline's windows, for checking a layout
+/// without someone looking at it. Uses Tideline's own Screen Recording grant
+/// to capture just that window, or without one, draws the window's views.
 enum Snapshot {
     static let folder = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("com.tideline.app", isDirectory: true)
@@ -19,6 +18,21 @@ enum Snapshot {
         return file
     }
 
+    /// A stand-in screenshot for the editor: a light window with a few lines.
+    static func sampleCapture() -> CGImage? {
+        let size = CGSize(width: 1400, height: 800)
+        guard let context = CGContext(data: nil, width: Int(size.width), height: Int(size.height), bitsPerComponent: 8,
+                                      bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        context.setFillColor(CGColor(srgbRed: 0.96, green: 0.96, blue: 0.97, alpha: 1))
+        context.fill(CGRect(origin: .zero, size: size))
+        context.setFillColor(CGColor(srgbRed: 0.85, green: 0.86, blue: 0.9, alpha: 1))
+        for row in 0..<6 {
+            context.fill(CGRect(x: 120, y: 620 - CGFloat(row) * 80, width: CGFloat(1100 - row * 120), height: 28))
+        }
+        return context.makeImage()
+    }
+
     @MainActor
     private static func drawn(_ window: NSWindow) -> Data? {
         guard let view = window.contentView?.superview ?? window.contentView,
@@ -27,23 +41,22 @@ enum Snapshot {
         return rep.representation(using: .png, properties: [:])
     }
 
+    /// Only `window`, rendered on its own: nothing behind it or beside it
+    /// ends up in the picture.
     @MainActor
     private static func screen(_ window: NSWindow) async throws -> Data? {
-        guard let screen = window.screen, let displayID = screen.displayID else { throw CaptureError.noDisplays }
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
-        guard let display = content.displays.first(where: { $0.displayID == displayID }) else { throw CaptureError.noDisplays }
-
-        // The window plus a margin for its shadow, in the display's points
-        // with the origin at the top left.
-        let frame = window.frame.insetBy(dx: -24, dy: -24)
+        guard let target = content.windows.first(where: { $0.windowID == CGWindowID(window.windowNumber) }) else {
+            throw CaptureError.captureFailed("the window is not on screen")
+        }
+        let scale = window.backingScaleFactor
         let config = SCStreamConfiguration()
-        config.sourceRect = CGRect(x: frame.minX - screen.frame.minX, y: screen.frame.maxY - frame.maxY,
-                                   width: frame.width, height: frame.height)
-        config.width = Int(frame.width * screen.backingScaleFactor)
-        config.height = Int(frame.height * screen.backingScaleFactor)
+        config.width = Int(target.frame.width * scale)
+        config.height = Int(target.frame.height * scale)
         config.showsCursor = false
+        config.ignoreShadowsSingleWindow = true
         let image = try await SCScreenshotManager.captureImage(
-            contentFilter: SCContentFilter(display: display, excludingWindows: []), configuration: config
+            contentFilter: SCContentFilter(desktopIndependentWindow: target), configuration: config
         )
         return NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
     }

@@ -42,7 +42,7 @@ struct CaptureTab: View {
                 Text("Region capture")
             } footer: {
                 Text("Drag to select; Shift-drag for a square; ⌘A for the whole display; Esc to cancel.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .footnote()
             }
 
             Section("Saving") {

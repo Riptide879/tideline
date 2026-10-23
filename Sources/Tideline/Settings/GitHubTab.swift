@@ -26,8 +26,7 @@ struct GitHubTab: View {
                 Text("Accounts")
             } footer: {
                 Text("Add another with `gh auth login` in Terminal; it appears here. Tideline itself reads a manifest on GitHub with the account that owns it, whichever is active.")
-                    .font(.caption).foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .footnote()
             }
 
             Section {

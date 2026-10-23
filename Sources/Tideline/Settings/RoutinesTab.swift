@@ -242,8 +242,7 @@ private struct RoutineEditor: View {
                 }
             } footer: {
                 Text("Run it from the quick switcher, the menu, or anywhere that opens a link: a Shortcut's Open URLs action, a Focus automation, Raycast.")
-                    .font(.caption).foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .footnote()
             }
 
             Section {
@@ -260,8 +259,7 @@ private struct RoutineEditor: View {
                 Text("Apps")
             } footer: {
                 Text("They run in this order: quit, open, open hidden, hide. Apps missing on a Mac are skipped there.")
-                    .font(.caption).foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .footnote()
             }
 
             Section("Then") {
