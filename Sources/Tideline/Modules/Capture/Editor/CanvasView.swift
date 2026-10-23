@@ -20,8 +20,10 @@ final class CanvasView: NSView {
     var style = AnnotationStyle() {
         didSet { applyStyleToSelection() }
     }
-    /// What the Emoji tool places next.
-    var emoji = CapturePreferences.shared.recentEmoji.first ?? "👍"
+    /// Where the next emoji from the Mac's emoji picker goes, in image space,
+    /// and the screen rectangle the picker points at.
+    private var emojiTarget: CGPoint?
+    private var emojiAnchor: CGRect = .zero
 
     private(set) var selectedAnnotationID: UUID?
     /// Annotation being dragged out right now; not yet in the document.
@@ -210,7 +212,7 @@ final class CanvasView: NSView {
             delegate?.canvasViewDidFinishPlacement(self)
 
         case .emoji:
-            placeEmoji(at: point)
+            chooseEmoji(at: point)
 
         default:
             dragOrigin = point
@@ -273,8 +275,26 @@ final class CanvasView: NSView {
         document.add(draft)
     }
 
-    /// Puts the current emoji centred on `point`, in image space.
-    func placeEmoji(at point: CGPoint) {
+    /// Opens the Mac's emoji picker (the one ⌃⌘Space or the Globe key
+    /// brings up, with search) pointing at `point`, or at `anchor` on screen;
+    /// what is picked lands at `point`, or the middle of the image.
+    func chooseEmoji(at point: CGPoint? = nil, anchor: CGRect? = nil) {
+        commitTextEditing()
+        let size = document.pixelSize
+        let target = point ?? CGPoint(x: size.width / 2, y: size.height / 2)
+        emojiTarget = target
+        if let anchor {
+            emojiAnchor = anchor
+        } else {
+            let spot = viewRect(from: CGRect(origin: target, size: .zero)).insetBy(dx: -1, dy: -1)
+            emojiAnchor = window?.convertToScreen(convert(spot, to: nil)) ?? .zero
+        }
+        window?.makeFirstResponder(self)
+        NSApp.orderFrontCharacterPalette(nil)
+    }
+
+    /// Puts `emoji` centred on `point`, in image space.
+    func placeEmoji(_ emoji: String, at point: CGPoint) {
         var annotation = Annotation(kind: .emoji, text: emoji, style: style)
         annotation.rect = AnnotationRenderer.emojiRect(for: annotation, centeredAt: point)
         document.add(annotation)
@@ -415,5 +435,34 @@ final class CanvasView: NSView {
         default:
             super.keyDown(with: event)
         }
+    }
+}
+
+// MARK: - Emoji picker
+
+/// Just enough of a text client for the Mac's emoji picker to hand its pick
+/// over: there is no text here, only a place for the emoji to go.
+extension CanvasView: NSTextInputClient {
+    func insertText(_ string: Any, replacementRange: NSRange) {
+        let text = (string as? NSAttributedString)?.string ?? (string as? String) ?? ""
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        let size = document.pixelSize
+        placeEmoji(text, at: emojiTarget ?? CGPoint(x: size.width / 2, y: size.height / 2))
+        emojiTarget = nil
+    }
+
+    func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {}
+    func unmarkText() {}
+    func selectedRange() -> NSRange { NSRange(location: 0, length: 0) }
+    func markedRange() -> NSRange { NSRange(location: NSNotFound, length: 0) }
+    func hasMarkedText() -> Bool { false }
+    func attributedSubstring(forProposedRange range: NSRange, actualRange: NSRangePointer?) -> NSAttributedString? { nil }
+    func validAttributesForMarkedText() -> [NSAttributedString.Key] { [] }
+    func characterIndex(for point: NSPoint) -> Int { NSNotFound }
+
+    func firstRect(forCharacterRange range: NSRange, actualRange: NSRangePointer?) -> NSRect {
+        if emojiAnchor != .zero { return emojiAnchor }
+        let rect = viewRect(from: CGRect(x: document.pixelSize.width / 2, y: document.pixelSize.height / 2, width: 0, height: 0))
+        return window?.convertToScreen(convert(rect, to: nil)) ?? .zero
     }
 }

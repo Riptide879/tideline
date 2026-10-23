@@ -27,7 +27,7 @@ final class SettingsRouter: ObservableObject {
             switch self {
             case .about: return "What Tideline is for, and how it works."
             case .general: return "Components, permissions, startup and uninstalling."
-            case .routines: return "Start Work, Stop Work and the rest, and the ⌥Space quick switcher."
+            case .routines: return "Start Work, Stop Work and the rest, and the switches above Search or Ask."
             case .browsers: return Module.browsers.summary
             case .github: return "Switch gh and git between your GitHub accounts."
             case .apps: return Module.apps.summary
@@ -89,11 +89,11 @@ final class SettingsWindowController: NSWindowController {
             .environmentObject(delegate.routines)
             .environmentObject(delegate.git)
         let host = NSHostingController(rootView: root)
+        // The window keeps the size you give it; pages do not resize it.
+        host.sizingOptions = []
         let window = NSWindow(contentViewController: host)
         window.title = "Tideline"
-        window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
-        window.titlebarAppearsTransparent = true
-        window.titleVisibility = .hidden
+        window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
         window.toolbarStyle = .unified
         window.setContentSize(NSSize(width: 940, height: 660))
         window.contentMinSize = NSSize(width: 840, height: 540)
@@ -145,6 +145,7 @@ struct SettingsView: View {
             .listStyle(.sidebar)
             .safeAreaInset(edge: .top) { brand }
             .navigationSplitViewColumnWidth(min: 210, ideal: 230, max: 280)
+            .toolbar(removing: .sidebarToggle)
         } detail: {
             VStack(spacing: 0) {
                 PaneHeader(tab: router.tab)

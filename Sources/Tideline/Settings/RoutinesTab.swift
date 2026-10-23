@@ -58,6 +58,7 @@ struct RoutinesTab: View {
     @State private var error: String?
     @State private var appleShortcuts: [String] = []
     @State private var switcherKey = QuickSwitcherSettings.hotKey
+    @State private var aboveSearchBar = QuickSwitcherSettings.aboveSearchBar
     @State private var addingApps = false
 
     private var saved: [Routine] { routines.routines }
@@ -103,20 +104,31 @@ struct RoutinesTab: View {
     // MARK: Parts
 
     private var switcherBar: some View {
-        HStack(spacing: 10) {
-            Image(nsImage: TidelineGlyph.image(size: 16))
-            Text("Quick Switcher")
-            HotKeyField(combo: $switcherKey) { combo in
-                QuickSwitcherSettings.hotKey = combo
-                delegate.switcherShortcutChanged()
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+                Toggle("Show the switches above Search or Ask (⌘Space)", isOn: $aboveSearchBar)
+                    .onChange(of: aboveSearchBar) { _, on in
+                        QuickSwitcherSettings.aboveSearchBar = on
+                        delegate.switcherFollowingChanged()
+                    }
+                Spacer()
+                Button("Show Switches") { delegate.showSwitcher() }
             }
-            .frame(width: 140, height: 24)
-            if !delegate.switcherHotKeyRegistered {
-                Text("⚠︎ Taken by another app").font(.caption).foregroundStyle(.orange)
-                    .help("Pick another shortcut. For ⌘Space, first change Spotlight's in System Settings > Keyboard > Keyboard Shortcuts > Spotlight.")
+            if aboveSearchBar && !Permission.accessibility.isGranted {
+                Text("Needs Accessibility permission (Settings > General) to see Search or Ask open.")
+                    .font(.caption).foregroundStyle(.orange)
             }
-            Spacer()
-            Button("Open") { delegate.showSwitcher() }
+            HStack(spacing: 10) {
+                Text("Switches on their own")
+                HotKeyField(combo: $switcherKey) { combo in
+                    QuickSwitcherSettings.hotKey = combo
+                    delegate.switcherShortcutChanged()
+                }
+                .frame(width: 140, height: 24)
+                if !delegate.switcherHotKeyRegistered {
+                    Text("⚠︎ Taken by another app").font(.caption).foregroundStyle(.orange)
+                }
+            }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
