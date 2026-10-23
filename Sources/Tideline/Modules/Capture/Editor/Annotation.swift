@@ -1,7 +1,7 @@
 import AppKit
 
 enum ToolKind: String, CaseIterable {
-    case select, pen, line, arrow, rectangle, ellipse, highlight, text, counter, blur, pixelate, crop
+    case select, pen, line, arrow, rectangle, ellipse, highlight, text, counter, emoji, blur, pixelate, crop
 
     var symbolName: String {
         switch self {
@@ -14,6 +14,7 @@ enum ToolKind: String, CaseIterable {
         case .highlight: return "highlighter"
         case .text: return "textformat"
         case .counter: return "1.circle"
+        case .emoji: return "face.smiling"
         case .blur: return "drop.halffull"
         case .pixelate: return "square.grid.3x3.fill"
         case .crop: return "crop"
@@ -31,6 +32,7 @@ enum ToolKind: String, CaseIterable {
         case .highlight: return "Highlight"
         case .text: return "Text"
         case .counter: return "Counter"
+        case .emoji: return "Emoji"
         case .blur: return "Blur"
         case .pixelate: return "Pixelate"
         case .crop: return "Crop"
@@ -47,7 +49,7 @@ enum ToolKind: String, CaseIterable {
 
     /// Tools placed with a single click rather than a drag.
     var isClickPlaced: Bool {
-        self == .text || self == .counter
+        self == .text || self == .counter || self == .emoji
     }
 
     /// Tools whose appearance comes from the underlying pixels, so they need a
@@ -171,6 +173,9 @@ struct Annotation: Identifiable, Equatable {
     }
 
     var counterDiameter: CGFloat { max(24, style.fontSize * 1.6) }
+
+    /// Emoji read as stamps, so they are drawn larger than text of the same weight.
+    var emojiSize: CGFloat { max(24, style.fontSize * 2) }
 
     func contains(_ point: CGPoint) -> Bool {
         boundingBox.insetBy(dx: -4, dy: -4).contains(point)

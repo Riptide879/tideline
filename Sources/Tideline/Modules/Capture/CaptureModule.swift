@@ -73,6 +73,11 @@ final class CaptureModule {
             }
         }
 
+        openEditor(image)
+    }
+
+    @discardableResult
+    func openEditor(_ image: CGImage) -> EditorWindowController {
         let editor = EditorWindowController(image: image)
         editor.onClose = { [weak self, weak editor] in
             guard let self, let editor else { return }
@@ -80,6 +85,7 @@ final class CaptureModule {
         }
         editors.append(editor)
         editor.showAndFocus()
+        return editor
     }
 
     func presentPermissionPrompt() {

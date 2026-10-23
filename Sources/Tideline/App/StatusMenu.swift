@@ -63,7 +63,8 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         if settings.isEnabled(.apps) { addAppsSection() }
 
         menu.addItem(.separator())
-        menu.addItem(item("Settings…", #selector(openSettings), key: ","))
+        menu.addItem(item("Open Tideline…", #selector(openSettings), key: ","))
+        menu.addItem(item("About Tideline", #selector(openAbout)))
         menu.addItem(item("Quit Tideline", #selector(quit), key: "q"))
     }
 
@@ -268,5 +269,6 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     @objc private func editManifest() { delegate.showManifestEditor() }
     @objc private func addApps() { delegate.showCatalog() }
     @objc private func openSettings() { delegate.showSettings() }
+    @objc private func openAbout() { delegate.showSettings(tab: .about) }
     @objc private func quit() { NSApp.terminate(nil) }
 }

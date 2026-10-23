@@ -122,12 +122,13 @@ specification. Exported `.shortcut` files or screenshots of each one are enough.
 ## 4. Quick switcher
 
 **Done so far.** ⌥Space (changeable; ⌘Space once Spotlight's is moved) opens a
-Spotlight-style panel: one-click rows for routines, default browser and GitHub
-account, with the active ones ticked, and a search over those and installed
-apps that hands off to Spotlight in its last row.
+Spotlight-style panel: three columns of one-click switches (routines, default
+browser, GitHub account) above a search box that finds installed apps and asks
+Apple Intelligence's on-device model, streaming the answer into the panel.
 
-**Still to do:** files in the search (`NSMetadataQuery`), and the same actions
-in the real Spotlight through App Intents.
+**Still to do:** files in the search (`NSMetadataQuery`); letting Apple
+Intelligence propose a switch ("switch to work") for one click to confirm; and
+the same actions in the real Spotlight through App Intents.
 
 **Goal.** Press a shortcut and get a search panel like Spotlight, with a row of
 one-click switches above the results: context (Work or Personal), default

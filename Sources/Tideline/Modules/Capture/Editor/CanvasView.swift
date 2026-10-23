@@ -20,6 +20,8 @@ final class CanvasView: NSView {
     var style = AnnotationStyle() {
         didSet { applyStyleToSelection() }
     }
+    /// What the Emoji tool places next.
+    var emoji = CapturePreferences.shared.recentEmoji.first ?? "👍"
 
     private(set) var selectedAnnotationID: UUID?
     /// Annotation being dragged out right now; not yet in the document.
@@ -207,6 +209,9 @@ final class CanvasView: NSView {
             document.add(annotation)
             delegate?.canvasViewDidFinishPlacement(self)
 
+        case .emoji:
+            placeEmoji(at: point)
+
         default:
             dragOrigin = point
             draft = makeDraft(kind: tool, from: point, to: point, constrained: false)
@@ -266,6 +271,16 @@ final class CanvasView: NSView {
         }
         guard isDraftSubstantial(draft) else { return }
         document.add(draft)
+    }
+
+    /// Puts the current emoji centred on `point`, in image space.
+    func placeEmoji(at point: CGPoint) {
+        var annotation = Annotation(kind: .emoji, text: emoji, style: style)
+        annotation.rect = AnnotationRenderer.emojiRect(for: annotation, centeredAt: point)
+        document.add(annotation)
+        // Selected, so it can be dragged into place or resized with the slider.
+        selectedAnnotationID = annotation.id
+        delegate?.canvasViewDidFinishPlacement(self)
     }
 
     private func isDraftSubstantial(_ annotation: Annotation) -> Bool {
@@ -369,6 +384,10 @@ final class CanvasView: NSView {
         annotation.style = style
         if annotation.kind == .text {
             annotation.rect.size = AnnotationRenderer.measuredSize(for: annotation)
+        } else if annotation.kind == .emoji {
+            annotation.rect = AnnotationRenderer.emojiRect(
+                for: annotation, centeredAt: CGPoint(x: annotation.rect.midX, y: annotation.rect.midY)
+            )
         }
         document.replace(annotation)
     }

@@ -74,6 +74,8 @@ enum AnnotationRenderer {
             drawText(annotation)
         case .counter:
             drawCounter(annotation)
+        case .emoji:
+            drawEmoji(annotation)
         case .select, .crop:
             break // not persisted as marks
         }
@@ -226,6 +228,28 @@ enum AnnotationRenderer {
         guard !annotation.text.isEmpty else { return }
         (annotation.text as NSString).draw(
             at: annotation.rect.origin, withAttributes: textAttributes(for: annotation.style)
+        )
+    }
+
+    // MARK: - Emoji
+
+    static func emojiAttributes(size: CGFloat) -> [NSAttributedString.Key: Any] {
+        // Apple Color Emoji first; the text system falls back for anything
+        // it lacks, such as a symbol typed into the picker.
+        [.font: NSFont(name: "Apple Color Emoji", size: size) ?? NSFont.systemFont(ofSize: size)]
+    }
+
+    /// The box an emoji occupies when centred on `center`, in image space.
+    static func emojiRect(for annotation: Annotation, centeredAt center: CGPoint) -> CGRect {
+        let size = (annotation.text as NSString).size(withAttributes: emojiAttributes(size: annotation.emojiSize))
+        return CGRect(x: center.x - size.width / 2, y: center.y - size.height / 2,
+                      width: ceil(size.width), height: ceil(size.height))
+    }
+
+    private static func drawEmoji(_ annotation: Annotation) {
+        guard !annotation.text.isEmpty else { return }
+        (annotation.text as NSString).draw(
+            at: annotation.rect.origin, withAttributes: emojiAttributes(size: annotation.emojiSize)
         )
     }
 
