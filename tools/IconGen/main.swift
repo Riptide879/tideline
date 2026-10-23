@@ -1,14 +1,14 @@
 import AppKit
 
-// Generates SuperApp's icon. Copied from Glimpse's generator, which also draws
-// the Glimpse and EdgeSlide icons: SuperApp contains both, so its icon is the
+// Generates Tideline's icon. Copied from Glimpse's generator, which also draws
+// the Glimpse and EdgeSlide icons: Tideline contains both, so its icon is the
 // third member of that family rather than a new design.
 //
 // The squircle, its corner curvature, the margins, the glyph stroke weight and
 // the gradient geometry are shared constants; only the hue and the glyph
 // differ. See glimpse/tools/IconGen/ADDING-AN-ICON.md for the rules.
 //
-//   swift tools/IconGen/main.swift <superapp.icns> [contact-sheet.png]
+//   swift tools/IconGen/main.swift <tideline.icns> [contact-sheet.png]
 //
 // The contact sheet shows all three icons, large and at 128/64/32/16, which is
 // the quickest way to check a change still reads at menu-bar size.
@@ -136,40 +136,41 @@ func drawEdgeSlideGlyph(_ ctx: CGContext, _ box: CGRect, _ stroke: CGFloat) {
     }
 }
 
-/// SuperApp: a 2×2 grid of tiles, one of them lifted out of line, for the apps
-/// it gathers into one place and the one it is installing.
+/// Tideline: a sun setting on a wave, the moment work ends and the rest of
+/// the day begins.
 ///
 /// Continues the family's positional logic: Glimpse claims the four corners,
-/// EdgeSlide the two side edges; SuperApp fills the whole box, because it
-/// holds the others. The tiles are positive shapes with real gaps between
-/// them, which is what survives at 16px.
-func drawSuperAppGlyph(_ ctx: CGContext, _ box: CGRect, _ stroke: CGFloat) {
+/// EdgeSlide the two side edges; Tideline claims the line across the middle.
+/// The sun and the wave never touch, since two white shapes that meet merge
+/// into one at 16px.
+func drawTidelineGlyph(_ ctx: CGContext, _ box: CGRect, _ stroke: CGFloat) {
     ctx.setFillColor(NSColor.white.cgColor)
-    // Solid tiles carry more white than the other glyphs' strokes; a small
-    // inset brings the visual weight back in line with the family.
-    let box = box.insetBy(dx: box.width * 0.05, dy: box.height * 0.05)
-    let gap = stroke * 1.15
-    let side = (box.width - gap) / 2
-    let lift = stroke * 0.55
-    for row in 0..<2 {
-        for column in 0..<2 {
-            var tile = CGRect(
-                x: box.minX + CGFloat(column) * (side + gap),
-                y: box.minY + CGFloat(row) * (side + gap),
-                width: side, height: side
-            )
-            // Top right: the one arriving. Smaller and nudged outward, so it
-            // reads as separate from the other three at every size.
-            if row == 1 && column == 1 {
-                tile = tile.insetBy(dx: side * 0.09, dy: side * 0.09).offsetBy(dx: lift, dy: lift)
-            }
-            ctx.addPath(CGPath(
-                roundedRect: tile, cornerWidth: tile.width * 0.26, cornerHeight: tile.width * 0.26,
-                transform: nil
-            ))
-            ctx.fillPath()
-        }
+    ctx.setStrokeColor(NSColor.white.cgColor)
+    ctx.setLineWidth(stroke)
+    ctx.setLineCap(.round)
+    ctx.setLineJoin(.round)
+
+    // The tide line: two gentle swells across the full width, just below centre.
+    let waveY = box.midY - box.height * 0.12
+    let amplitude = stroke * 0.6
+    let wave = CGMutablePath()
+    let steps = 120
+    for i in 0...steps {
+        let t = CGFloat(i) / CGFloat(steps)
+        let point = CGPoint(x: box.minX + t * box.width, y: waveY + amplitude * sin(t * 4 * .pi))
+        if i == 0 { wave.move(to: point) } else { wave.addLine(to: point) }
     }
+    ctx.addPath(wave)
+    ctx.strokePath()
+
+    // The sun, half set, with clear water between it and the wave.
+    let radius = box.width * 0.27
+    let base = waveY + amplitude + stroke * 1.25
+    let sun = CGMutablePath()
+    sun.addArc(center: CGPoint(x: box.midX, y: base), radius: radius, startAngle: 0, endAngle: .pi, clockwise: false)
+    sun.closeSubpath()
+    ctx.addPath(sun)
+    ctx.fillPath()
 }
 
 // MARK: - Rendering
@@ -317,25 +318,25 @@ let edgeslide = IconSpec(
 
 /// ~330°, magenta → berry: roughly 65° from Glimpse's violet and 60° from the
 /// amber the guide reserves for a menu-bar utility, so all stay separable.
-let superapp = IconSpec(
-    name: "SuperApp",
+let tideline = IconSpec(
+    name: "Tideline",
     topColor: rgb(0xFF72B6),    // pink
     bottomColor: rgb(0xB0226E), // berry
-    drawGlyph: drawSuperAppGlyph
+    drawGlyph: drawTidelineGlyph
 )
 
 // MARK: - Entry
 
 let args = CommandLine.arguments
 guard args.count >= 2 else {
-    print("usage: main.swift <superapp.icns> [contact-sheet.png]")
+    print("usage: main.swift <tideline.icns> [contact-sheet.png]")
     exit(2)
 }
-writeICNS(superapp, to: URL(fileURLWithPath: args[1]))
+writeICNS(tideline, to: URL(fileURLWithPath: args[1]))
 
 // Optional contact sheet, to eyeball the family at large and menu-bar sizes.
 if args.count >= 3 {
-    let family = [glimpse, edgeslide, superapp]
+    let family = [glimpse, edgeslide, tideline]
     let sheetW = 500 * family.count + 40, sheetH = 620
     let cs = CGColorSpace(name: CGColorSpace.sRGB)!
     let ctx = CGContext(

@@ -5,17 +5,17 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleExecutable</key>
-	<string>SuperApp</string>
+	<string>Tideline</string>
 	<key>CFBundleIconFile</key>
 	<string>AppIcon</string>
 	<key>CFBundleIdentifier</key>
-	<string>com.gregg.superapp</string>
+	<string>com.tideline.app</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>SuperApp</string>
+	<string>Tideline</string>
 	<key>CFBundleDisplayName</key>
-	<string>SuperApp</string>
+	<string>Tideline</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -26,10 +26,10 @@
 	<array>
 		<dict>
 			<key>CFBundleURLName</key>
-			<string>com.gregg.superapp</string>
+			<string>com.tideline.app</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>superapp</string>
+				<string>tideline</string>
 			</array>
 		</dict>
 	</array>

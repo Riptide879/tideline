@@ -1,8 +1,8 @@
-# SwiftPM compiles; this wraps the binary into SuperApp.app, signs it, and
+# SwiftPM compiles; this wraps the binary into Tideline.app, signs it, and
 # installs it. Needs Xcode or the Command Line Tools, nothing else.
 
-APP       := SuperApp
-BUNDLE_ID := com.gregg.superapp
+APP       := Tideline
+BUNDLE_ID := com.tideline.app
 BUNDLE    := build/$(APP).app
 INSTALL   := /Applications/$(APP).app
 
