@@ -1,6 +1,6 @@
-# SuperApp manifest: the apps and browsers every Mac of mine should have.
+# Tideline manifest: the apps and browsers every Mac of mine should have.
 #
-# SuperApp reads this file from GitHub (Settings > Apps > Manifest source), keeps
+# Tideline reads this file from GitHub (Settings > Apps > Manifest source), keeps
 # a cached copy for offline launches, and re-reads it on a schedule. Anything
 # listed under `apps:` that is missing gets installed. Browsers listed under
 # `browsers:` show up in the Default Browser menu, with the icon given here.
@@ -10,7 +10,7 @@
 #
 #   name                 Display name. Required.
 #   id                   Stable identifier; defaults to the name in lower-case-with-dashes.
-#   bundle_id            How SuperApp tells whether the app is installed. One value or a list.
+#   bundle_id            How Tideline tells whether the app is installed. One value or a list.
 #   path                 Extra places to look (absolute, or starting with ~/). A tool
 #                        that is not an app, such as Homebrew's brew, is found this way.
 #   team_id              Apple Developer Team ID the app must be signed by.
@@ -32,7 +32,7 @@
 #   url: https://...     A fixed download. Optional `sha256:` pins its contents.
 #   brew: cask-name      `brew install --cask`, when Homebrew is installed.
 #   mas: 1451685025      Mac App Store app (the number in its apps.apple.com link).
-#                        SuperApp shows "Get in App Store" when it is missing; the
+#                        Tideline shows "Get in App Store" when it is missing; the
 #                        App Store only installs from its own window. No team_id needed.
 #
 # Write them straight on the entry, or as a `sources:` list when one kind appears

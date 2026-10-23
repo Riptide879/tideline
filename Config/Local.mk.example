@@ -5,5 +5,5 @@
 #     security find-identity -v -p codesigning
 #
 # The Glimpse README ("Why signing matters here") shows how to create a
-# self-signed one; SuperApp can share it with Glimpse and EdgeSlide.
+# self-signed one; Tideline can share it with Glimpse and EdgeSlide.
 SIGN_ID := Glimpse Local Signing

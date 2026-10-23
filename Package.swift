@@ -1,12 +1,12 @@
 // swift-tools-version: 5.10
 import PackageDescription
 
-// SwiftPM builds the binaries; `make` wraps the SuperApp executable into
-// SuperApp.app, signs it and installs it. Swift 5 language mode is deliberate:
+// SwiftPM builds the binaries; `make` wraps the Tideline executable into
+// Tideline.app, signs it and installs it. Swift 5 language mode is deliberate:
 // the capture and gesture modules came from Glimpse and EdgeSlide, which were
 // written against it.
 let package = Package(
-    name: "SuperApp",
+    name: "Tideline",
     platforms: [.macOS(.v14)],
     targets: [
         // The MTTouch struct layout for the private MultitouchSupport framework.
@@ -15,16 +15,16 @@ let package = Package(
 
         // Pure logic with no AppKit: YAML, the manifest, release asset choice,
         // version comparison. Everything here is unit tested.
-        .target(name: "SuperAppCore"),
+        .target(name: "TidelineCore"),
 
         .executableTarget(
-            name: "SuperApp",
-            dependencies: ["SuperAppCore", "CMultitouch"]
+            name: "Tideline",
+            dependencies: ["TidelineCore", "CMultitouch"]
         ),
 
         .testTarget(
-            name: "SuperAppCoreTests",
-            dependencies: ["SuperAppCore"]
+            name: "TidelineCoreTests",
+            dependencies: ["TidelineCore"]
         ),
     ]
 )

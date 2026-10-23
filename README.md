@@ -1,7 +1,8 @@
-# SuperApp
+# Tideline
 
-One menu-bar app for the Mac productivity setup that used to be three projects
-and a handful of scripts:
+One menu-bar app for keeping a work Mac and a personal Mac in step, and the
+line between work and the rest of the day where you want it. It started as the
+productivity setup that used to be three projects and a handful of scripts:
 
 | Module | What it does | Was |
 | --- | --- | --- |
@@ -14,14 +15,17 @@ Each module can be switched off in **Settings → General**. A switched-off modu
 registers nothing: no hotkey, no trackpad reader, no timer.
 
 Requires macOS 14 or later. Built on Apple silicon; no dependencies beyond Xcode
-or the Command Line Tools.
+or the Command Line Tools. Where it is headed is in [ROADMAP.md](ROADMAP.md).
+
+Tideline was called SuperApp until October 2026. See "Moving over from SuperApp"
+below.
 
 ---
 
 ## Build and install
 
 ```bash
-make install        # builds build/SuperApp.app, copies it to /Applications, opens it
+make install        # builds build/Tideline.app, copies it to /Applications, opens it
 ```
 
 Other targets: `make app` (build only), `make run` (build and open from
@@ -48,12 +52,29 @@ Mac. Without `Config/Local.mk` the build signs ad-hoc and still works.
 | Screen & System Audio Recording | Screen Capture |
 | Accessibility | Trackpad Edges (media keys, pointer freeze) and Default Browser (pressing "Use …" in the confirmation dialog) |
 
-Settings → General shows both and opens the right pane. Quit and reopen SuperApp
+Settings → General shows both and opens the right pane. Quit and reopen Tideline
 after granting Screen Recording.
+
+### Moving over from SuperApp
+
+Tideline has its own bundle identifier (`com.gregg.tideline`) and link scheme
+(`tideline://`). On a Mac that ran SuperApp, the first Tideline launch:
+
+- copies SuperApp's settings, moves its Application Support folder (the app
+  list cache, icons, Homebrew catalog and install log), and moves a saved
+  GitHub token to Tideline's Keychain item
+- quits SuperApp, rebuilds its "Set X Default" launchers as Tideline's (the old
+  ones open `superapp://` links, which nothing answers any more), moves
+  SuperApp to the Trash, and clears its privacy grants
+
+macOS ties privacy permissions to the bundle identifier, so grant Screen
+Recording and Accessibility again; the first-run window opens for it. If
+SuperApp opened at login, turn **Open Tideline at login** on in Settings →
+General.
 
 ### Moving over from Glimpse, EdgeSlide and the applets
 
-On first launch SuperApp copies your Glimpse and EdgeSlide settings (including a
+On first launch Tideline copies your Glimpse and EdgeSlide settings (including a
 custom capture shortcut) and offers to quit both apps. Left running, they would
 hold the capture hotkey and double every trackpad-edge step. Remove them from
 **System Settings → General → Login Items** so they stay gone.
@@ -74,7 +95,7 @@ should have. Its header documents every key. A typical entry:
 ```yaml
 apps:
   - name: Thaw
-    bundle_id: com.stonerl.Thaw        # how SuperApp knows it is installed
+    bundle_id: com.stonerl.Thaw        # how Tideline knows it is installed
     team_id: 456BPWQ6U5                 # who must have signed it
     github: thaw-app/Thaw               # newest release...
     asset: "Thaw_*.zip"                 # ...this file from it
@@ -105,7 +126,7 @@ installs from the signed, notarized package Homebrew publishes with each
 release. Like any package, that needs your administrator password, so it waits
 for one click on **Install**. An app whose only remaining source is `brew:`
 shows **Waiting for Homebrew** with an **Install Homebrew** button, and retries
-on its own once Homebrew is there, whether SuperApp installed it or you did. If
+on its own once Homebrew is there, whether Tideline installed it or you did. If
 a manifest uses `brew:` sources without a Homebrew entry, Settings → Apps offers
 to add one (`--add-homebrew` does the same from Terminal).
 
@@ -118,7 +139,7 @@ to add one (`--add-homebrew` does the same from Terminal).
 ```
 
 The App Store only installs from its own window, signed in to your Apple
-Account, so SuperApp cannot install these unattended. A missing one shows
+Account, so Tideline cannot install these unattended. A missing one shows
 **Get in App Store**, which opens its page so installing takes one click on
 **Get**. You get one notification when it goes missing, not one per launch.
 App Store apps need no `team_id`, since Apple signs and delivers them. With the
@@ -129,18 +150,18 @@ password there.
 ### Adding apps without writing YAML
 
 **Add Apps…** (in Settings → Apps, the menu-bar menu, or
-`superapp://catalog/<search terms>`) searches the Mac App Store and Homebrew's
+`tideline://catalog/<search terms>`) searches the Mac App Store and Homebrew's
 catalog of about 7,000 apps together. Click **Add…** on a result to:
 
 - choose **Apps** or **Browsers**, whether it installs automatically, and
   whether it opens once installed
-- see how SuperApp will detect it (its bundle ID, from the App Store,
+- see how Tideline will detect it (its bundle ID, from the App Store,
   Homebrew's uninstall rules, or the copy already on this Mac) and whether it
   is pinned to a signing team
 - preview the exact YAML, then **Add & Commit**
 
 For a Homebrew app that also publishes GitHub releases, the entry gets a
-`github:` source ahead of `brew:`, so SuperApp's own checks run on the
+`github:` source ahead of `brew:`, so Tideline's own checks run on the
 download. When the app is already installed here, its real bundle ID and
 signing team are used, so it can install unattended on your other Macs.
 
@@ -151,7 +172,7 @@ In the Apps list, right-click a row for:
 - **Remove from Manifest…**: removes the entry for every Mac. It does not
   uninstall anything.
 
-Homebrew's catalog is cached in `~/Library/Application Support/SuperApp/Catalog`
+Homebrew's catalog is cached in `~/Library/Application Support/Tideline/Catalog`
 and refreshed daily, about 2 MB per download.
 
 ### Where it is read from
@@ -159,19 +180,19 @@ and refreshed daily, about 2 MB per download.
 By default:
 
 ```
-https://raw.githubusercontent.com/Riptide879/superapp/main/manifest.yaml
+https://raw.githubusercontent.com/Riptide879/tideline/main/manifest.yaml
 ```
 
-That is this repository's `main` branch, so every Mac running SuperApp picks up
-edits on its next sync. For a file on GitHub, SuperApp reads it through the
+That is this repository's `main` branch, so every Mac running Tideline picks up
+edits on its next sync. For a file on GitHub, Tideline reads it through the
 contents API rather than the raw host, which caches for five minutes and
-could otherwise hand back the old file just after a change. Until the source can be reached, SuperApp uses the copy
+could otherwise hand back the old file just after a change. Until the source can be reached, Tideline uses the copy
 bundled into the app, which is this file at build time.
 
 ### Private repositories
 
 The repository is private, so reading the manifest needs a GitHub credential.
-SuperApp uses, in order:
+Tideline uses, in order:
 
 1. A token saved in **Settings → Apps → Add Token…**, kept in the Keychain. The
    narrowest choice is a fine-grained token with read-only **Contents** access
@@ -179,6 +200,12 @@ SuperApp uses, in order:
 2. Otherwise, the GitHub CLI's login (`gh auth token`). On a Mac where you have
    run `gh auth login`, nothing else is needed. Turn this off with **Use the gh
    login** if you would rather it were never read.
+
+`gh` can be signed in to several accounts at once, a work one and a personal
+one, with only one *active*. Tideline asks `gh` for the account that owns the
+repository it is reading (`Riptide879` for this manifest), whichever is active,
+and only falls back to the active account when no signed-in account owns it.
+It never switches the active account.
 
 A credential is only attached to https requests for `raw.githubusercontent.com`
 and `api.github.com`: the manifest, icons next to it, and release lookups (where
@@ -191,22 +218,22 @@ Settings → Apps usually means "not signed in" rather than "not there".
 **Settings → Apps** changes the source. It takes any https URL, or a local file
 (point it at your clone while editing, then switch back).
 
-### Editing it in SuperApp
+### Editing it in Tideline
 
 **Edit Manifest…** (in Settings → Apps, the menu-bar menu, or
-`superapp://manifest`) opens the manifest in an editor:
+`tideline://manifest`) opens the manifest in an editor:
 
 - It checks the YAML as you type. A syntax error names its line (click it to
   jump there), and the status bar sums up what your edit changes ("adds Brave,
   removes Opera").
 - **Commit** saves to GitHub as a commit on the source's branch, with a message
-  you can edit. **Save** writes a local file in place. Either way SuperApp
+  you can edit. **Save** writes a local file in place. Either way Tideline
   applies the new list at once, and every other Mac picks it up on its next
   sync.
 - Right-click any row in the Apps list and choose **Edit in Manifest…** to jump
   to that entry.
 
-SuperApp only saves on top of the version you opened. If someone changed the
+Tideline only saves on top of the version you opened. If someone changed the
 file on GitHub in the meantime, it refuses, and offers to copy your edits to
 the clipboard and reload. It never saves YAML that does not parse. Committing
 needs a credential that can push: the `gh` login can; a fine-grained token
@@ -226,7 +253,7 @@ Hiding only affects what this Mac shows. Hidden rows leave the list, the menu
 and the badge, and **Install All Missing** skips them. The manifest still
 decides what installs on its own; to stop that, edit the entry.
 
-SuperApp re-reads the manifest on launch, every `sync_interval_hours` (default
+Tideline re-reads the manifest on launch, every `sync_interval_hours` (default
 6), after the Mac wakes, and on **Sync Now**. It sends an ETag, so an unchanged
 file costs a 304. It caches the last copy that parsed, so an offline launch
 still knows the list, and a copy that fails to parse never replaces one that
@@ -243,18 +270,18 @@ A missing app installs without a click only when all of these hold:
 - no password is needed. A `.pkg`, such as NetBird's, always waits for **Install**
 
 Anything else is listed with the reason and an **Install** button. Installs run
-one at a time. A failure stays failed until you click Retry, relaunch SuperApp,
+one at a time. A failure stays failed until you click Retry, relaunch Tideline,
 or change the manifest. Editing the entry is usually the fix, so a changed
 manifest retries everything.
 
 Every attempt is appended to
-`~/Library/Application Support/SuperApp/install-log.jsonl`.
+`~/Library/Application Support/Tideline/install-log.jsonl`.
 
 ### Trust model
 
 Whoever can edit the manifest decides what gets installed on your Macs, so treat
 the repository like a credential: enable 2FA and protect `main`. Within that,
-SuperApp checks every download before it goes anywhere near `/Applications`:
+Tideline checks every download before it goes anywhere near `/Applications`:
 
 1. The bundle identifier must be one the entry names.
 2. `codesign --verify --deep --strict` must pass.
@@ -274,7 +301,7 @@ The rest of the design follows the same principles:
 - The password prompt comes from macOS itself.
 - A disk image with a licence agreement fails to mount rather than being
   accepted on your behalf.
-- No `superapp://` link can trigger an install.
+- No `tideline://` link can trigger an install.
 
 ---
 
@@ -285,25 +312,25 @@ are the entries in the manifest's `browsers:` section, whether installed or not.
 The menu shows the installed ones; a click switches the default and presses
 "Use …" in the system's confirmation dialog.
 
-How a switch works: SuperApp steps to the front (macOS only shows the
+How a switch works: Tideline steps to the front (macOS only shows the
 confirmation for the app in front), asks through `NSWorkspace`'s
 default-application API, and presses the dialog's "Use …" button with
 Accessibility. The dialog names apps by their short bundle name ("Chrome", not
 "Google Chrome"); within the system's own dialog the verb alone is enough. If
-a question is already waiting, SuperApp answers it rather than stacking
+a question is already waiting, Tideline answers it rather than stacking
 another. If no button can be matched, the dialog's structure is written to
-`~/Library/Caches/com.gregg.superapp/browser-dialog.txt`.
+`~/Library/Caches/com.gregg.tideline/browser-dialog.txt`.
 
 To test the dialog handling without changing anything, turn on diagnostics and
-ask for a switch that SuperApp then declines with "Keep …":
+ask for a switch that Tideline then declines with "Keep …":
 
 ```bash
-defaults write com.gregg.superapp debug.diagnostics -bool YES
-open superapp://diagnose/browser-dialog/com.apple.Safari
-defaults delete com.gregg.superapp debug.diagnostics
+defaults write com.gregg.tideline debug.diagnostics -bool YES
+open tideline://diagnose/browser-dialog/com.apple.Safari
+defaults delete com.gregg.tideline debug.diagnostics
 ```
 
-Leave diagnostics off otherwise; any web page can open a `superapp://` link.
+Leave diagnostics off otherwise; any web page can open a `tideline://` link.
 
 ### Adding a browser
 
@@ -337,14 +364,14 @@ rebuilds that browser's launcher if one exists.
 
 | Link | Does |
 | --- | --- |
-| `superapp://browser/<bundle id or manifest id>` | Makes that browser the default |
-| `superapp://capture` | Starts a region capture |
-| `superapp://sync` | Re-reads the manifest |
-| `superapp://manifest` | Opens the manifest editor |
-| `superapp://catalog/<terms>` | Opens Add Apps, optionally searching |
-| `superapp://settings/<general\|capture\|gestures\|browsers\|apps>` | Opens Settings |
+| `tideline://browser/<bundle id or manifest id>` | Makes that browser the default |
+| `tideline://capture` | Starts a region capture |
+| `tideline://sync` | Re-reads the manifest |
+| `tideline://manifest` | Opens the manifest editor |
+| `tideline://catalog/<terms>` | Opens Add Apps, optionally searching |
+| `tideline://settings/<general\|capture\|gestures\|browsers\|apps>` | Opens Settings |
 
-The same links work from Raycast, Shortcuts or `open superapp://browser/safari`.
+The same links work from Raycast, Shortcuts or `open tideline://browser/safari`.
 
 ---
 
@@ -353,7 +380,7 @@ The same links work from Raycast, Shortcuts or `open superapp://browser/safari`.
 The app binary doubles as a command-line tool:
 
 ```bash
-B=build/SuperApp.app/Contents/MacOS/SuperApp
+B=build/Tideline.app/Contents/MacOS/Tideline
 
 $B --plan [manifest.yaml]
 $B --fetch [url]
@@ -362,6 +389,7 @@ $B --save-manifest edited.yaml [url] [--sha <blob sha>]
 $B --add-mas 1451685025 [more IDs or apps.apple.com links]
 $B --catalog <search terms>
 $B --add-homebrew
+$B --uninstall-plan
 $B --install-to /tmp/test-apps thaw [manifest.yaml]
 $B --build-launcher /tmp/launchers com.brave.Browser Brave [icon.png]
 ```
@@ -386,25 +414,25 @@ $B --build-launcher /tmp/launchers com.brave.Browser Brave [icon.png]
 `make test` runs the unit tests for the YAML reader, manifest validation,
 release-asset selection and version comparison.
 
-Logs: `/usr/bin/log stream --level info --predicate 'subsystem == "com.gregg.superapp"'`
+Logs: `/usr/bin/log stream --level info --predicate 'subsystem == "com.gregg.tideline"'`
 (the full path matters in zsh, where `log` is a builtin). Trackpad diagnostics
-are written to `~/Library/Caches/com.gregg.superapp/gestures-status.json`.
+are written to `~/Library/Caches/com.gregg.tideline/gestures-status.json`.
 
 ---
 
 ## Layout
 
 ```
-Package.swift                SwiftPM: CMultitouch, SuperAppCore, SuperApp, tests
-Makefile                     wraps the binary into SuperApp.app and signs it
+Package.swift                SwiftPM: CMultitouch, TidelineCore, Tideline, tests
+Makefile                     wraps the binary into Tideline.app and signs it
 manifest.yaml, icons/        the app list; bundled as the first-run fallback
 Sources/CMultitouch/         MTTouch struct layout (EdgeSlide's bridging header)
-Sources/SuperAppCore/        no AppKit, unit tested:
+Sources/TidelineCore/        no AppKit, unit tested:
   YAML.swift                   the YAML subset reader
   Manifest.swift               entries, sources, validation
   GitHubRelease.swift          which release file to download
   Inventory.swift, Versions.swift, ManifestLocation.swift
-Sources/SuperApp/
+Sources/Tideline/
   App/                       entry point, delegate, menu, links, CLI commands
   Settings/                  SwiftUI settings window, one tab per module
   Support/                   paths, logging, processes, permissions, migration
@@ -421,13 +449,30 @@ multitouch device lifetimes and the keyboard-backlight caveat still apply.
 
 ### The YAML reader
 
-`SuperAppCore/YAML.swift` reads the subset hand-written config files use: block
+`TidelineCore/YAML.swift` reads the subset hand-written config files use: block
 mappings and lists, quoted and plain scalars, `|`/`>` blocks, one-line
 `[...]`/`{...}`, and comments. It rejects anchors, aliases, tags and multiple
 documents with an error that names the line, rather than guessing. Writing it
 kept the build free of package dependencies, as Glimpse and EdgeSlide are.
 
 ---
+
+## Uninstalling
+
+Dragging Tideline to the Trash leaves things behind, so use **Settings → General
+→ Uninstall…**. It lists what it will remove on this Mac, then moves to the
+Trash or removes:
+
+- the "Set X Default" launcher apps it built
+- the login item and the GitHub token saved in Tideline
+- its settings, caches and Application Support folder
+- its Screen Recording and Accessibility permissions
+- Tideline itself
+
+and switches keyboard auto-brightness back on if Trackpad Edges turned it off.
+Apps Tideline installed, your default browser, the manifest on GitHub and
+Homebrew stay as they are. `--uninstall-plan` prints the list without removing
+anything.
 
 ## Not yet
 
@@ -437,7 +482,7 @@ kept the build free of package dependencies, as Glimpse and EdgeSlide are.
   next step, but uninstalling unattended deserves care.
 - **Upgrades.** Apps with their own updater (most of these use Sparkle) keep
   themselves current. `min_version` flags an older copy for a one-click update,
-  but SuperApp does not chase every release.
+  but Tideline does not chase every release.
 - **Command-line tools.** Only apps; Homebrew formulae would be a small addition.
 - **The EdgeSlide probe** (`edgeslide-probe`) was not carried over; the
   diagnostics file covers most of what it showed.
