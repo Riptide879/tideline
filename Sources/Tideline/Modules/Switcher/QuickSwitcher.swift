@@ -189,7 +189,8 @@ final class QuickSwitcherController: NSObject, NSWindowDelegate {
     private func showAbove(_ bar: CGRect) {
         guard mode != .onItsOwn else { return }
         let panel = makePanelIfNeeded()
-        anchor = CGPoint(x: bar.midX, y: bar.maxY)
+        Log.app.info("Search or Ask opened at \(Int(bar.minX)),\(Int(bar.minY)) \(Int(bar.width))x\(Int(bar.height))")
+        anchor = Self.anchor(for: bar)
         guard mode == .hidden else { return relayout(animated: true) }
         mode = .aboveSearchBar
         model.status = nil
@@ -201,8 +202,9 @@ final class QuickSwitcherController: NSObject, NSWindowDelegate {
     /// its top edge moving does, once it has settled.
     private func follow(_ bar: CGRect) {
         guard mode == .aboveSearchBar else { return }
-        let moved = CGPoint(x: bar.midX, y: bar.maxY)
-        if let anchor, abs(moved.x - anchor.x) < 1.5, abs(moved.y - anchor.y) < 1.5 { return }
+        let moved = Self.anchor(for: bar)
+        if let anchor, abs(moved.x - anchor.x) < 3, abs(moved.y - anchor.y) < 3 { return }
+        Log.app.info("Search or Ask moved to \(Int(bar.minX)),\(Int(bar.minY)) \(Int(bar.width))x\(Int(bar.height))")
         anchor = moved
         pendingFollow?.cancel()
         let work = DispatchWorkItem { [weak self] in self?.relayout(animated: true) }
@@ -252,6 +254,16 @@ final class QuickSwitcherController: NSObject, NSWindowDelegate {
 
     // MARK: Placing
 
+    /// The middle of the bar's top edge. Search or Ask is centred on its
+    /// screen, so the middle comes from the screen: while the bar is still
+    /// appearing, the frame read from it can be its inner search area, which
+    /// sits off-centre, and following that made the strip shift sideways.
+    private static func anchor(for bar: CGRect) -> CGPoint {
+        let top = CGPoint(x: bar.midX, y: bar.maxY)
+        let screen = NSScreen.screens.first { $0.frame.contains(CGPoint(x: top.x, y: top.y - 1)) }
+        return CGPoint(x: screen?.frame.midX ?? top.x, y: top.y)
+    }
+
     /// Where the strip goes and how big it is, worked out before it shows.
     private func targetFrame() -> CGRect {
         let width = SwitchStripLayout.width
@@ -275,21 +287,19 @@ final class QuickSwitcherController: NSObject, NSWindowDelegate {
         return CGRect(x: visible.midX - width / 2, y: visible.maxY - visible.height * 0.22 - height, width: width, height: height)
     }
 
-    /// Sized and laid out first, then faded in with a small rise, the way
-    /// Search or Ask itself arrives.
+    /// Sized, placed and laid out first, then faded in where it stays.
     private func present(_ panel: QuickSwitcherPanel) {
         generation += 1
         let frame = targetFrame()
         placed = frame
         panel.alphaValue = 0
-        panel.setFrame(frame.offsetBy(dx: 0, dy: -6), display: false)
+        panel.setFrame(frame, display: false)
         panel.contentView?.layoutSubtreeIfNeeded()
         panel.orderFrontRegardless()
         NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.16
+            context.duration = 0.15
             context.timingFunction = CAMediaTimingFunction(name: .easeOut)
             panel.animator().alphaValue = 1
-            panel.animator().setFrame(frame, display: true)
         }
     }
 
