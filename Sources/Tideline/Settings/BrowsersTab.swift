@@ -36,7 +36,7 @@ struct BrowsersTab: View {
                 }
                 Text("Drop an .icns, PNG or JPEG onto a browser's icon to change it. Add browsers to the manifest's browsers: list; installed ones appear here either way.")
                     .font(.caption).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .lineLimit(3)
                 if let message = browsers.message {
                     Text(message).font(.caption).foregroundStyle(.blue)
                 }

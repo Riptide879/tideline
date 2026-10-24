@@ -95,8 +95,8 @@ final class SettingsWindowController: NSWindowController {
         window.title = "Tideline"
         window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
         window.toolbarStyle = .unified
-        window.setContentSize(NSSize(width: 940, height: 660))
-        window.contentMinSize = NSSize(width: 840, height: 540)
+        window.setContentSize(NSSize(width: 980, height: 680))
+        window.contentMinSize = NSSize(width: 880, height: 540)
         window.isReleasedWhenClosed = false
         window.setFrameAutosaveName("TidelineWindow")
         super.init(window: window)
@@ -118,42 +118,53 @@ struct SettingsView: View {
         ("Tools", [.apps, .capture, .gestures]),
     ]
 
+    /// The sidebar's width. A plain two-pane layout rather than
+    /// NavigationSplitView, which let pages squeeze the sidebar until its
+    /// names were cut off.
+    static let sidebarWidth: CGFloat = 230
+
     var body: some View {
-        NavigationSplitView {
-            List(selection: Binding(get: { router.tab }, set: { if let tab = $0 { router.tab = tab } })) {
-                ForEach(groups, id: \.tabs) { group in
-                    Section {
-                        ForEach(group.tabs) { tab in
-                            HStack {
-                                Label {
-                                    Text(tab == .about ? "About" : tab.title)
-                                } icon: {
-                                    IconTile(symbol: tab.symbol, tint: tab.tint, size: 22)
-                                }
-                                Spacer()
-                                if let module = tab.module, !settings.isEnabled(module) {
-                                    Text("Off").font(.caption2).foregroundStyle(.secondary)
-                                }
-                            }
-                            .tag(tab)
-                        }
-                    } header: {
-                        if let title = group.title { Text(title) }
-                    }
-                }
-            }
-            .listStyle(.sidebar)
-            .safeAreaInset(edge: .top) { brand }
-            .navigationSplitViewColumnWidth(min: 210, ideal: 230, max: 280)
-            .toolbar(removing: .sidebarToggle)
-        } detail: {
+        HStack(spacing: 0) {
+            sidebar
+                .frame(width: Self.sidebarWidth)
+                .background(SidebarMaterial())
+            Divider()
             VStack(spacing: 0) {
                 PaneHeader(tab: router.tab)
                 Divider()
                 page.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .frame(minWidth: 840, minHeight: 540)
+        .frame(minWidth: 880, minHeight: 540)
+    }
+
+    private var sidebar: some View {
+        List(selection: Binding(get: { router.tab }, set: { if let tab = $0 { router.tab = tab } })) {
+            ForEach(groups, id: \.tabs) { group in
+                Section {
+                    ForEach(group.tabs) { tab in
+                        HStack {
+                            Label {
+                                Text(tab == .about ? "About" : tab.title).lineLimit(1)
+                            } icon: {
+                                IconTile(symbol: tab.symbol, tint: tab.tint, size: 22)
+                            }
+                            Spacer()
+                            if let module = tab.module, !settings.isEnabled(module) {
+                                Text("Off").font(.caption2).foregroundStyle(.secondary)
+                            }
+                        }
+                        .tag(tab)
+                    }
+                } header: {
+                    if let title = group.title { Text(title) }
+                }
+            }
+        }
+        .listStyle(.sidebar)
+        .scrollContentBackground(.hidden)
+        .safeAreaInset(edge: .top) { brand }
     }
 
     /// The logo and name at the top of the sidebar.
@@ -194,6 +205,19 @@ extension View {
             .multilineTextAlignment(.leading)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
+}
+
+/// The translucent material macOS uses behind sidebars.
+private struct SidebarMaterial: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let view = NSVisualEffectView()
+        view.material = .sidebar
+        view.blendingMode = .behindWindow
+        view.state = .followsWindowActiveState
+        return view
+    }
+
+    func updateNSView(_ view: NSVisualEffectView, context: Context) {}
 }
 
 /// A rounded, coloured square holding a symbol, as System Settings uses.
