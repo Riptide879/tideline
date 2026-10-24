@@ -92,41 +92,6 @@ final class QuickSwitcherModel: ObservableObject {
     }
 }
 
-/// The strip's measurements, shared by the window (which sizes itself before
-/// showing, so nothing jumps) and the view (which fills it).
-enum SwitchStripLayout {
-    static let rowHeight: CGFloat = 36
-    /// How far rows shrink to fit the room before the columns scroll.
-    static let smallestRowHeight: CGFloat = 30
-    static let headerHeight: CGFloat = 24
-    static let padding: CGFloat = 10
-    static let statusHeight: CGFloat = 22
-    /// Rows a column shows before it scrolls.
-    static let visibleRows = 6
-
-    private static func rowSpace(room: CGFloat, status: Bool) -> CGFloat {
-        room - padding * 2 - headerHeight - (status ? statusHeight : 0)
-    }
-
-    /// Full height when there is room; a little shorter so every row fits;
-    /// never less than the smallest.
-    static func rowHeight(rows: Int, room: CGFloat, status: Bool) -> CGFloat {
-        let shown = CGFloat(min(max(rows, 1), visibleRows))
-        return min(rowHeight, max(smallestRowHeight, (rowSpace(room: room, status: status) / shown).rounded(.down)))
-    }
-
-    /// Whole rows only: when they cannot all fit, the rest scroll.
-    static func columnsHeight(rows: Int, room: CGFloat, status: Bool) -> CGFloat {
-        let height = rowHeight(rows: rows, room: room, status: status)
-        let fitting = max(1, Int(rowSpace(room: room, status: status) / height))
-        return headerHeight + CGFloat(min(max(rows, 1), visibleRows, fitting)) * height
-    }
-
-    static func height(rows: Int, room: CGFloat, status: Bool) -> CGFloat {
-        padding * 2 + columnsHeight(rows: rows, room: room, status: status) + (status ? statusHeight : 0)
-    }
-}
-
 // MARK: - Panel
 
 /// The switches' window: floats above Search or Ask without taking its focus.
