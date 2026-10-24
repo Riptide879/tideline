@@ -6,15 +6,22 @@ import ApplicationServices
 ///
 /// On macOS 27 the bar belongs to Siri's process (`com.apple.campo`): a
 /// system dialog window holding a search field. Its accessibility
-/// notifications say when that field takes the keyboard (the earliest sign,
-/// about a tenth of a second before the window is reported as created), and
-/// when the window moves, resizes and goes away, so nothing polls. Needs
-/// Tideline's Accessibility permission.
+/// notifications say when that field takes the keyboard (the earliest sign
+/// of opening), and when the window moves, resizes and goes away, so nothing
+/// polls. Needs Tideline's Accessibility permission.
+///
+/// The window fills the screen while the bar animates in, shrinks to the bar
+/// (520 points wide) once it has arrived, and fills the screen again the
+/// moment it starts to close, about a tenth of a second after Esc; Siri only
+/// reports it destroyed some 0.7 seconds after that. So filling the screen
+/// again, after having been bar-sized, is when it closes. Typing never does
+/// that: results only make the bar taller.
 @MainActor
 final class SearchBarWatcher {
     static let siriBundleID = "com.apple.campo"
 
-    /// The bar's frame in AppKit screen coordinates: on opening, and after it moves.
+    /// The bar's frame in AppKit screen coordinates: on opening, and after it
+    /// moves. While it is still arriving this can be just its inner search area.
     var onShow: (CGRect) -> Void = { _ in }
     var onMove: (CGRect) -> Void = { _ in }
     var onHide: () -> Void = {}
@@ -23,6 +30,8 @@ final class SearchBarWatcher {
     private var observedPID: pid_t?
     /// The open bar's window and search field.
     private var bar: (window: AXUIElement, field: AXUIElement)?
+    /// The bar's window has shrunk to the bar, so it has finished arriving.
+    private var arrived = false
     /// When the bar last closed: focus notifications trailing a close must
     /// not open it again.
     private var closedAt = Date.distantPast
@@ -107,24 +116,45 @@ final class SearchBarWatcher {
             guard bar == nil, let field = Self.searchField(in: element, depth: 0) else { return }
             opened(window: element, field: field)
         case kAXWindowMovedNotification, kAXWindowResizedNotification:
-            guard let bar, CFEqual(bar.window, element), let frame = Self.barFrame(field: bar.field, window: bar.window) else { return }
-            onMove(frame)
-        case kAXUIElementDestroyedNotification, kAXApplicationHiddenNotification:
-            guard bar != nil else { return }
-            bar = nil
-            closedAt = Date()
-            onHide()
+            guard let bar, CFEqual(bar.window, element) else { return }
+            let window = Self.frame(of: element)
+            if let window, window.width <= Self.barSizedWidth {
+                arrived = true
+            } else if arrived {
+                // Filling the screen again: the bar has started to close.
+                return closed()
+            }
+            if let frame = Self.barFrame(field: bar.field, window: bar.window) { onMove(frame) }
+        case kAXUIElementDestroyedNotification:
+            guard let bar, CFEqual(bar.window, element) else { return }
+            closed()
+        case kAXApplicationHiddenNotification:
+            closed()
         default:
             break
         }
     }
 
+    private static let barSizedWidth: CGFloat = 1000
+
+    private func closed() {
+        guard bar != nil else { return }
+        bar = nil
+        arrived = false
+        closedAt = Date()
+        onHide()
+    }
+
     private func opened(window: AXUIElement, field: AXUIElement) {
         guard let frame = Self.barFrame(field: field, window: window) else { return }
         bar = (window, field)
+        arrived = (Self.frame(of: window)?.width ?? .infinity) <= Self.barSizedWidth
         // Closing is watched on this window alone: results appearing and
         // disappearing as you type destroy elements too.
-        if let observer { AXObserverAddNotification(observer, window, kAXUIElementDestroyedNotification as CFString, nil) }
+        if let observer {
+            AXObserverAddNotification(observer, window, kAXUIElementDestroyedNotification as CFString,
+                                      Unmanaged.passUnretained(self).toOpaque())
+        }
         onShow(frame)
     }
 
@@ -147,7 +177,7 @@ final class SearchBarWatcher {
         var element = field
         while !CFEqual(element, window), let parent = attribute(element, kAXParentAttribute) {
             element = parent as! AXUIElement
-            guard let candidate = frame(of: element), candidate.width <= 1000 else { break }
+            guard let candidate = frame(of: element), candidate.width <= barSizedWidth else { break }
             best = candidate
         }
         return best

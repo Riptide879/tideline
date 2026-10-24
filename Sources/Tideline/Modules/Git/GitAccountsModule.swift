@@ -31,6 +31,8 @@ final class GitAccountsModule: ObservableObject {
     @Published private(set) var switching: String?
     @Published var message: String?
     @Published private(set) var available = GitHubAuth.cliExecutable != nil
+    /// Each account's GitHub picture, by login, once fetched.
+    @Published private(set) var avatars: [String: NSImage] = [:]
 
     var activeLogin: String? { accounts.first(where: \.active)?.login }
 
@@ -53,6 +55,26 @@ final class GitAccountsModule: ObservableObject {
             }
         }
         route = await credentialRoute()
+        await loadAvatars()
+    }
+
+    /// Account pictures from GitHub, fetched once and kept on disk. They are
+    /// public, so no token goes with the request.
+    private func loadAvatars() async {
+        let folder = Paths.ensure(Paths.avatars)
+        for login in accounts.map(\.login) where avatars[login] == nil {
+            let file = folder.appendingPathComponent("\(login.lowercased()).png")
+            if let image = NSImage(contentsOf: file) {
+                avatars[login] = image
+                continue
+            }
+            guard let url = URL(string: "https://github.com/\(login).png?size=96"),
+                  let (data, response) = try? await URLSession.shared.data(from: url),
+                  (response as? HTTPURLResponse)?.statusCode == 200,
+                  let image = NSImage(data: data) else { continue }
+            try? data.write(to: file, options: .atomic)
+            avatars[login] = image
+        }
     }
 
     /// The credential helper git uses for https://github.com, asked of git

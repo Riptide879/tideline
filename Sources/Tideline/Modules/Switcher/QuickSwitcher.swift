@@ -26,6 +26,14 @@ enum QuickSwitcherSettings {
         }
     }
 
+    /// Search or Ask's width once it has arrived, as last seen, so the strip
+    /// matches it from the start (while arriving, only its inner search
+    /// area can be read, which is narrower).
+    static var searchBarWidth: CGFloat {
+        get { UserDefaults.standard.object(forKey: "switcher.searchBarWidth") as? CGFloat ?? 520 }
+        set { UserDefaults.standard.set(newValue, forKey: "switcher.searchBarWidth") }
+    }
+
     /// Whether the switches appear above Search or Ask when it opens.
     static var aboveSearchBar: Bool {
         get { UserDefaults.standard.object(forKey: aboveSearchBarKey) as? Bool ?? true }
@@ -87,18 +95,31 @@ final class QuickSwitcherModel: ObservableObject {
 /// The strip's measurements, shared by the window (which sizes itself before
 /// showing, so nothing jumps) and the view (which fills it).
 enum SwitchStripLayout {
-    static let width: CGFloat = 600
-    static let rowHeight: CGFloat = 28
-    static let headerHeight: CGFloat = 20
+    static let rowHeight: CGFloat = 36
+    /// How far rows shrink to fit the room before the columns scroll.
+    static let smallestRowHeight: CGFloat = 30
+    static let headerHeight: CGFloat = 24
     static let padding: CGFloat = 10
-    static let statusHeight: CGFloat = 20
+    static let statusHeight: CGFloat = 22
     /// Rows a column shows before it scrolls.
     static let visibleRows = 6
 
+    private static func rowSpace(room: CGFloat, status: Bool) -> CGFloat {
+        room - padding * 2 - headerHeight - (status ? statusHeight : 0)
+    }
+
+    /// Full height when there is room; a little shorter so every row fits;
+    /// never less than the smallest.
+    static func rowHeight(rows: Int, room: CGFloat, status: Bool) -> CGFloat {
+        let shown = CGFloat(min(max(rows, 1), visibleRows))
+        return min(rowHeight, max(smallestRowHeight, (rowSpace(room: room, status: status) / shown).rounded(.down)))
+    }
+
+    /// Whole rows only: when they cannot all fit, the rest scroll.
     static func columnsHeight(rows: Int, room: CGFloat, status: Bool) -> CGFloat {
-        let full = headerHeight + CGFloat(min(max(rows, 1), visibleRows)) * rowHeight
-        let available = room - padding * 2 - (status ? statusHeight : 0)
-        return max(headerHeight + rowHeight, min(full, available))
+        let height = rowHeight(rows: rows, room: room, status: status)
+        let fitting = max(1, Int(rowSpace(room: room, status: status) / height))
+        return headerHeight + CGFloat(min(max(rows, 1), visibleRows, fitting)) * height
     }
 
     static func height(rows: Int, room: CGFloat, status: Bool) -> CGFloat {
@@ -190,6 +211,7 @@ final class QuickSwitcherController: NSObject, NSWindowDelegate {
         guard mode != .onItsOwn else { return }
         let panel = makePanelIfNeeded()
         Log.app.info("Search or Ask opened at \(Int(bar.minX)),\(Int(bar.minY)) \(Int(bar.width))x\(Int(bar.height))")
+        learnWidth(from: bar)
         anchor = Self.anchor(for: bar)
         guard mode == .hidden else { return relayout(animated: true) }
         mode = .aboveSearchBar
@@ -202,6 +224,7 @@ final class QuickSwitcherController: NSObject, NSWindowDelegate {
     /// its top edge moving does, once it has settled.
     private func follow(_ bar: CGRect) {
         guard mode == .aboveSearchBar else { return }
+        learnWidth(from: bar)
         let moved = Self.anchor(for: bar)
         if let anchor, abs(moved.x - anchor.x) < 3, abs(moved.y - anchor.y) < 3 { return }
         Log.app.info("Search or Ask moved to \(Int(bar.minX)),\(Int(bar.minY)) \(Int(bar.width))x\(Int(bar.height))")
@@ -210,6 +233,13 @@ final class QuickSwitcherController: NSObject, NSWindowDelegate {
         let work = DispatchWorkItem { [weak self] in self?.relayout(animated: true) }
         pendingFollow = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.08, execute: work)
+    }
+
+    /// Keeps the bar's arrived width for next time; changing it while the
+    /// strip is up would be a jump.
+    private func learnWidth(from bar: CGRect) {
+        guard bar.width >= 480, bar.width <= 1000, abs(bar.width - QuickSwitcherSettings.searchBarWidth) > 1 else { return }
+        QuickSwitcherSettings.searchBarWidth = bar.width
     }
 
     private func searchBarClosed() {
@@ -233,7 +263,7 @@ final class QuickSwitcherController: NSObject, NSWindowDelegate {
         generation += 1
         let current = generation
         NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.12
+            context.duration = 0.07
             context.timingFunction = CAMediaTimingFunction(name: .easeIn)
             panel.animator().alphaValue = 0
         } completionHandler: { [weak self] in
@@ -266,7 +296,8 @@ final class QuickSwitcherController: NSObject, NSWindowDelegate {
 
     /// Where the strip goes and how big it is, worked out before it shows.
     private func targetFrame() -> CGRect {
-        let width = SwitchStripLayout.width
+        // As wide as Search or Ask, whether above it or on its own.
+        let width = QuickSwitcherSettings.searchBarWidth
         let hasStatus = model.status != nil
         if let anchor {
             let screen = NSScreen.screens.first { $0.frame.contains(CGPoint(x: anchor.x, y: anchor.y - 1)) } ?? NSScreen.main
@@ -343,7 +374,7 @@ final class QuickSwitcherController: NSObject, NSWindowDelegate {
     private func makePanelIfNeeded() -> QuickSwitcherPanel {
         if let panel { return panel }
         let panel = QuickSwitcherPanel(
-            contentRect: NSRect(x: 0, y: 0, width: SwitchStripLayout.width, height: 160),
+            contentRect: NSRect(x: 0, y: 0, width: QuickSwitcherSettings.searchBarWidth, height: 160),
             styleMask: [.borderless, .nonactivatingPanel, .fullSizeContentView],
             backing: .buffered, defer: false
         )
@@ -363,7 +394,7 @@ final class QuickSwitcherController: NSObject, NSWindowDelegate {
         let host = FirstClickHostingView(rootView: SwitchStrip(
             model: model, routines: model.routines, browsers: model.browsers, git: model.git
         ))
-        panel.contentView = Self.glass(around: host, cornerRadius: 24)
+        panel.contentView = Self.glass(around: host, cornerRadius: 26)
         self.panel = panel
         return panel
     }
@@ -419,32 +450,43 @@ struct SwitchStrip: View {
 
     private typealias Layout = SwitchStripLayout
 
+    private var rowHeight: CGFloat {
+        Layout.rowHeight(rows: model.rowCount, room: model.room, status: model.status != nil)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: 0) {
-                column("Routines", symbol: "play.circle") {
+                column("Routines") {
                     if routines.routines.isEmpty { placeholder("Add some in Tideline") }
                     ForEach(routines.routines) { routine in
-                        SwitchRow(title: routine.name, symbol: "play.fill", active: false,
-                                  busy: routines.running == routine.id) { model.run(routine) }
+                        SwitchRow(title: routine.name, height: rowHeight, active: false, busy: routines.running == routine.id) {
+                            IconTile(symbol: Self.symbol(for: routine), tint: .orange, size: 24)
+                        } action: { model.run(routine) }
                     }
                 }
                 Divider().padding(.vertical, 4)
-                column("Default Browser", symbol: "globe") {
+                column("Browser") {
                     if browsers.menuBrowsers.isEmpty { placeholder("No browsers found") }
                     ForEach(browsers.menuBrowsers) { browser in
-                        SwitchRow(title: browser.name, icon: browsers.icon(for: browser, size: 18),
-                                  active: browsers.isDefault(browser), busy: browsers.switchingTo == browser.id) {
-                            model.makeDefault(browser)
-                        }
+                        SwitchRow(title: browser.name, height: rowHeight, active: browsers.isDefault(browser),
+                                  busy: browsers.switchingTo == browser.id) {
+                            Image(nsImage: browsers.icon(for: browser, size: 48)).resizable().frame(width: 26, height: 26)
+                        } action: { model.makeDefault(browser) }
                     }
                 }
                 Divider().padding(.vertical, 4)
-                column("GitHub", symbol: "person.crop.circle") {
+                column("GitHub") {
                     if !git.available { placeholder("Install the GitHub CLI") }
                     ForEach(git.accounts) { account in
-                        SwitchRow(title: account.login, symbol: "person.crop.circle",
-                                  active: account.active, busy: git.switching == account.login) { model.use(account) }
+                        SwitchRow(title: account.login, height: rowHeight, active: account.active,
+                                  busy: git.switching == account.login) {
+                            if let avatar = git.avatars[account.login] {
+                                Image(nsImage: avatar).resizable().frame(width: 24, height: 24).clipShape(Circle())
+                            } else {
+                                Image(systemName: "person.crop.circle.fill").font(.system(size: 22)).foregroundStyle(.secondary)
+                            }
+                        } action: { model.use(account) }
                     }
                 }
             }
@@ -460,60 +502,69 @@ struct SwitchStrip: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
-    private func column<Content: View>(_ title: String, symbol: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Label(title.uppercased(), systemImage: symbol)
-                .font(.caption2.weight(.semibold))
+    private func column<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(title)
+                .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 8)
-                .frame(height: Layout.headerHeight - 2)
+                .frame(height: Layout.headerHeight, alignment: .center)
             ScrollView(.vertical) {
                 VStack(spacing: 0) { content() }
             }
             .scrollIndicators(.never)
         }
-        .padding(.horizontal, 4)
+        .padding(.horizontal, 2)
         .frame(maxWidth: .infinity, alignment: .topLeading)
     }
 
+    /// A picture for a routine from its name: work, home, opening apps.
+    static func symbol(for routine: Routine) -> String {
+        let name = routine.name.lowercased()
+        if name.contains("stop") || name.contains("end") || name.contains("home") || name.contains("personal") { return "house.fill" }
+        if name.contains("work") || name.contains("start") { return "briefcase.fill" }
+        if name.contains("open") || name.contains("apps") { return "square.grid.2x2.fill" }
+        return "play.fill"
+    }
+
     private func placeholder(_ text: String) -> some View {
-        Text(text).font(.callout).foregroundStyle(.secondary).padding(.horizontal, 8).padding(.vertical, 6)
+        Text(text).font(.system(size: 13)).foregroundStyle(.secondary).padding(.horizontal, 8).padding(.vertical, 8)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
-/// One switch in a column: an icon, a name, and a tick when it is the active one.
-private struct SwitchRow: View {
+/// One switch in a column: a logo, a name, and a tick when it is the active one.
+private struct SwitchRow<Logo: View>: View {
     let title: String
-    var symbol: String?
-    var icon: NSImage?
+    let height: CGFloat
     let active: Bool
     var busy = false
+    @ViewBuilder let logo: () -> Logo
     let action: () -> Void
     @State private var hovering = false
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 8) {
-                Group {
-                    if busy {
-                        ProgressView().controlSize(.mini)
-                    } else if let icon {
-                        Image(nsImage: icon).resizable()
-                    } else if let symbol {
-                        Image(systemName: symbol).font(.system(size: 11, weight: .semibold))
-                    }
+            HStack(spacing: 9) {
+                ZStack {
+                    logo().opacity(busy ? 0.3 : 1)
+                    if busy { ProgressView().controlSize(.small) }
                 }
-                .frame(width: 16, height: 16)
-                Text(title).lineLimit(1).truncationMode(.tail)
-                Spacer(minLength: 4)
+                .frame(width: 26, height: 26)
+                Text(title)
+                    .font(.system(size: 15))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Spacer(minLength: 2)
                 if active {
-                    Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.accentColor)
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 15))
+                        .foregroundStyle(Color.accentColor)
                 }
             }
-            .padding(.horizontal, 8)
-            .frame(height: SwitchStripLayout.rowHeight - 2)
-            .background(background, in: RoundedRectangle(cornerRadius: 8))
+            .padding(.horizontal, 6)
+            .frame(height: height - 2)
+            .background(background, in: RoundedRectangle(cornerRadius: 10))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -522,7 +573,7 @@ private struct SwitchRow: View {
     }
 
     private var background: Color {
-        if active { return Color.accentColor.opacity(0.2) }
+        if active { return Color.accentColor.opacity(0.22) }
         return hovering ? Color.primary.opacity(0.08) : .clear
     }
 }

@@ -17,6 +17,8 @@ enum Paths {
     static var customIcons: URL { support.appendingPathComponent("Icons/Custom", isDirectory: true) }
     /// Icons downloaded from the manifest's repository.
     static var manifestIcons: URL { support.appendingPathComponent("Icons/Manifest", isDirectory: true) }
+    /// GitHub account pictures, keyed by login.
+    static var avatars: URL { support.appendingPathComponent("Icons/GitHub", isDirectory: true) }
 
     /// A fresh scratch folder, removed by the caller.
     static func makeScratchDirectory(_ label: String) throws -> URL {

@@ -81,9 +81,17 @@ enum SpotlightProbe {
             lines.append("siri: \(siri.bundleIdentifier ?? "-") pid \(siri.processIdentifier)")
             var observer: AXObserver?
             AXObserverCreate(siri.processIdentifier, { _, element, name, _ in
-                var role: CFTypeRef?
+                var role: CFTypeRef?, position: CFTypeRef?, size: CFTypeRef?
                 AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &role)
-                SpotlightProbe.events.append("\(String(format: "%.2f", Date().timeIntervalSince(SpotlightProbe.start))) \(name) \(role as? String ?? "-")")
+                var point = CGPoint.zero, extent = CGSize.zero
+                if AXUIElementCopyAttributeValue(element, kAXPositionAttribute as CFString, &position) == .success {
+                    AXValueGetValue(position as! AXValue, .cgPoint, &point)
+                }
+                if AXUIElementCopyAttributeValue(element, kAXSizeAttribute as CFString, &size) == .success {
+                    AXValueGetValue(size as! AXValue, .cgSize, &extent)
+                }
+                guard (name as String) != kAXFocusedUIElementChangedNotification else { return }
+                SpotlightProbe.events.append("\(String(format: "%.3f", Date().timeIntervalSince(SpotlightProbe.start))) \(name) \(role as? String ?? "-") \(Int(point.x)),\(Int(point.y)) \(Int(extent.width))x\(Int(extent.height))")
             }, &observer)
             if let observer {
                 let app = AXUIElementCreateApplication(siri.processIdentifier)
@@ -118,7 +126,7 @@ enum SpotlightProbe {
             }
             timeline.append(row)
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
             sampler.invalidate()
             lines.append("timeline:")
             lines += timeline
@@ -131,8 +139,9 @@ enum SpotlightProbe {
                 Task { _ = try? await Snapshot.capture(strip, name: "switches-above-search") }
             }
             if let pid = SpotlightProbe.siri { lines += dumpTree(AXUIElementCreateApplication(pid)) }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { press(kVK_Escape, []) }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.7) {
+            SpotlightProbe.events.append(String(format: "%.3f Escape pressed", Date().timeIntervalSince(SpotlightProbe.start)))
+            press(kVK_Escape, [])
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
                 note("closed")
                 lines.append("  switches visible after closing: \(AppDelegate.shared?.switcher.isVisible ?? false)")
                 lines.append("notifications:")
