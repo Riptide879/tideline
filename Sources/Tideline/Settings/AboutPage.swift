@@ -89,7 +89,6 @@ struct AboutPage: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(feature.title).font(.headline)
                     Text(feature.text).font(.callout).foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
             }
@@ -120,7 +119,7 @@ struct AboutPage: View {
     private func point(_ symbol: String, _ text: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             Image(systemName: symbol).foregroundStyle(SettingsRouter.Tab.about.tint).frame(width: 20)
-            Text(text).fixedSize(horizontal: false, vertical: true)
+            Text(text)
         }
     }
 

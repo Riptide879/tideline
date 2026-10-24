@@ -10,7 +10,9 @@ enum Snapshot {
 
     @MainActor
     static func capture(_ window: NSWindow, name: String) async throws -> URL {
-        let png = ScreenCapturer.hasPermission ? try await screen(window) : drawn(window)
+        // Capture fails while the screen is locked or asleep; drawing still works.
+        let captured = ScreenCapturer.hasPermission ? try? await screen(window) : nil
+        let png = captured ?? drawn(window)
         guard let png else { throw CaptureError.captureFailed("could not encode the image") }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let file = folder.appendingPathComponent("snapshot-\(name).png")
