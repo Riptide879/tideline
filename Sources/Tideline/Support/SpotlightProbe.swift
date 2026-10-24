@@ -101,6 +101,28 @@ enum SpotlightProbe {
         SpotlightProbe.start = Date()
 
         note("before")
+        // Every 20 ms for a second: when the bar and the switches are on
+        // screen, and where, to see the delay between them and any jumping.
+        let start = Date()
+        var timeline: [String] = []
+        let sampler = Timer.scheduledTimer(withTimeInterval: 0.02, repeats: true) { _ in
+            let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+            var row = String(format: "%4.0f ms", Date().timeIntervalSince(start) * 1000)
+            for window in list {
+                let owner = window[kCGWindowOwnerName as String] as? String ?? ""
+                let layer = window[kCGWindowLayer as String] as? Int ?? 0
+                guard (owner == "Siri" && layer == 23) || (owner == "Tideline" && layer == 101) else { continue }
+                let b = window[kCGWindowBounds as String] as? [String: Any] ?? [:]
+                let alpha = window[kCGWindowAlpha as String] as? Double ?? 1
+                row += "  \(owner) \(b["X"] ?? 0),\(b["Y"] ?? 0) \(b["Width"] ?? 0)x\(b["Height"] ?? 0) a\(String(format: "%.2f", alpha))"
+            }
+            timeline.append(row)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+            sampler.invalidate()
+            lines.append("timeline:")
+            lines += timeline
+        }
         press(kVK_Space, .maskCommand)
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
             note("open")

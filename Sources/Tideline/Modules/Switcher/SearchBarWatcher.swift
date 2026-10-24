@@ -6,19 +6,26 @@ import ApplicationServices
 ///
 /// On macOS 27 the bar belongs to Siri's process (`com.apple.campo`): a
 /// system dialog window holding a search field. Its accessibility
-/// notifications say when that window is created, resized and destroyed, so
-/// nothing polls. Needs Tideline's Accessibility permission.
+/// notifications say when that field takes the keyboard (the earliest sign,
+/// about a tenth of a second before the window is reported as created), and
+/// when the window moves, resizes and goes away, so nothing polls. Needs
+/// Tideline's Accessibility permission.
 @MainActor
 final class SearchBarWatcher {
     static let siriBundleID = "com.apple.campo"
 
-    /// The bar's frame in AppKit screen coordinates, on opening and whenever it moves.
+    /// The bar's frame in AppKit screen coordinates: on opening, and after it moves.
     var onShow: (CGRect) -> Void = { _ in }
+    var onMove: (CGRect) -> Void = { _ in }
     var onHide: () -> Void = {}
 
     private var observer: AXObserver?
     private var observedPID: pid_t?
-    private var bar: AXUIElement?
+    /// The open bar's window and search field.
+    private var bar: (window: AXUIElement, field: AXUIElement)?
+    /// When the bar last closed: focus notifications trailing a close must
+    /// not open it again.
+    private var closedAt = Date.distantPast
     private var workspaceObservers: [NSObjectProtocol] = []
 
     var isWatching: Bool { observer != nil }
@@ -68,8 +75,8 @@ final class SearchBarWatcher {
         guard AXObserverCreate(siri.processIdentifier, callback, &created) == .success, let created else { return }
         let app = AXUIElementCreateApplication(siri.processIdentifier)
         let context = Unmanaged.passUnretained(self).toOpaque()
-        for name in [kAXWindowCreatedNotification, kAXWindowMovedNotification, kAXWindowResizedNotification,
-                     kAXApplicationHiddenNotification] {
+        for name in [kAXFocusedUIElementChangedNotification, kAXWindowCreatedNotification, kAXWindowMovedNotification,
+                     kAXWindowResizedNotification, kAXApplicationHiddenNotification] {
             AXObserverAddNotification(created, app, name as CFString, context)
         }
         CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(created), .defaultMode)
@@ -90,41 +97,52 @@ final class SearchBarWatcher {
 
     private func handle(_ name: String, _ element: AXUIElement) {
         switch name {
+        case kAXFocusedUIElementChangedNotification:
+            // The search field taking the keyboard: the bar is appearing.
+            guard bar == nil, Date().timeIntervalSince(closedAt) > 0.3,
+                  Self.string(element, kAXSubroleAttribute) == "AXSearchField",
+                  let window = Self.attribute(element, kAXWindowAttribute) else { return }
+            opened(window: window as! AXUIElement, field: element)
         case kAXWindowCreatedNotification:
-            guard let frame = Self.barFrame(in: element) else { return }
-            bar = element
-            // Closing is watched on this window alone: results appearing
-            // and disappearing as you type destroy elements too.
-            if let observer { AXObserverAddNotification(observer, element, kAXUIElementDestroyedNotification as CFString, nil) }
-            onShow(frame)
+            guard bar == nil, let field = Self.searchField(in: element, depth: 0) else { return }
+            opened(window: element, field: field)
         case kAXWindowMovedNotification, kAXWindowResizedNotification:
-            guard let bar, CFEqual(bar, element), let frame = Self.barFrame(in: element) else { return }
-            onShow(frame)
+            guard let bar, CFEqual(bar.window, element), let frame = Self.barFrame(field: bar.field, window: bar.window) else { return }
+            onMove(frame)
         case kAXUIElementDestroyedNotification, kAXApplicationHiddenNotification:
             guard bar != nil else { return }
             bar = nil
+            closedAt = Date()
             onHide()
         default:
             break
         }
     }
 
-    // MARK: Reading the window
+    private func opened(window: AXUIElement, field: AXUIElement) {
+        guard let frame = Self.barFrame(field: field, window: window) else { return }
+        bar = (window, field)
+        // Closing is watched on this window alone: results appearing and
+        // disappearing as you type destroy elements too.
+        if let observer { AXObserverAddNotification(observer, window, kAXUIElementDestroyedNotification as CFString, nil) }
+        onShow(frame)
+    }
 
-    /// The bar's frame, or nil when the window is some other Siri UI. The bar
-    /// is the outermost container of the "Search or Ask" field that is still
+    // MARK: Reading the bar
+
+    private static func searchField(in element: AXUIElement, depth: Int) -> AXUIElement? {
+        if string(element, kAXSubroleAttribute) == "AXSearchField" { return element }
+        guard depth < 6 else { return nil }
+        for child in attribute(element, kAXChildrenAttribute) as? [AXUIElement] ?? [] {
+            if let found = searchField(in: child, depth: depth + 1) { return found }
+        }
+        return nil
+    }
+
+    /// The bar is the outermost container of the search field that is still
     /// bar-sized, so it is found whether the window is just the bar or a
     /// full-screen overlay holding it.
-    private static func barFrame(in window: AXUIElement) -> CGRect? {
-        func searchField(in element: AXUIElement, depth: Int) -> AXUIElement? {
-            if (attribute(element, kAXSubroleAttribute) as? String) == "AXSearchField" { return element }
-            guard depth < 6 else { return nil }
-            for child in attribute(element, kAXChildrenAttribute) as? [AXUIElement] ?? [] {
-                if let found = searchField(in: child, depth: depth + 1) { return found }
-            }
-            return nil
-        }
-        guard let field = searchField(in: window, depth: 0) else { return nil }
+    private static func barFrame(field: AXUIElement, window: AXUIElement) -> CGRect? {
         var best = frame(of: field)
         var element = field
         while !CFEqual(element, window), let parent = attribute(element, kAXParentAttribute) {
@@ -149,5 +167,9 @@ final class SearchBarWatcher {
     private static func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
         var value: CFTypeRef?
         return AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success ? value : nil
+    }
+
+    private static func string(_ element: AXUIElement, _ name: String) -> String? {
+        attribute(element, name) as? String
     }
 }

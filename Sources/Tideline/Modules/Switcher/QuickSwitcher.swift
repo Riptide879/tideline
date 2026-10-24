@@ -1,5 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
+import Combine
 import SwiftUI
 import TidelineCore
 
@@ -38,8 +39,8 @@ enum QuickSwitcherSettings {
 final class QuickSwitcherModel: ObservableObject {
     /// What the last click did, shown along the bottom.
     @Published var status: String?
-    /// The most height there is room for; the columns scroll past it.
-    @Published var maxHeight: CGFloat = .infinity
+    /// The height there is room for; the columns scroll past it.
+    @Published var room: CGFloat = .infinity
 
     let routines: RoutinesModule
     let browsers: BrowsersModule
@@ -53,8 +54,13 @@ final class QuickSwitcherModel: ObservableObject {
         self.git = git
     }
 
-    func prepare() {
-        status = nil
+    var rowCount: Int {
+        max(routines.routines.count, browsers.menuBrowsers.count, git.accounts.count)
+    }
+
+    /// Brings the lists up to date while nothing is on screen, so showing
+    /// never waits on them or changes size as they arrive.
+    func refresh() {
         browsers.refreshIfStale()
         Task { await git.refresh() }
     }
@@ -75,6 +81,28 @@ final class QuickSwitcherModel: ObservableObject {
             await git.switchTo(account.login)
             status = git.message
         }
+    }
+}
+
+/// The strip's measurements, shared by the window (which sizes itself before
+/// showing, so nothing jumps) and the view (which fills it).
+enum SwitchStripLayout {
+    static let width: CGFloat = 600
+    static let rowHeight: CGFloat = 28
+    static let headerHeight: CGFloat = 20
+    static let padding: CGFloat = 10
+    static let statusHeight: CGFloat = 20
+    /// Rows a column shows before it scrolls.
+    static let visibleRows = 6
+
+    static func columnsHeight(rows: Int, room: CGFloat, status: Bool) -> CGFloat {
+        let full = headerHeight + CGFloat(min(max(rows, 1), visibleRows)) * rowHeight
+        let available = room - padding * 2 - (status ? statusHeight : 0)
+        return max(headerHeight + rowHeight, min(full, available))
+    }
+
+    static func height(rows: Int, room: CGFloat, status: Bool) -> CGFloat {
+        padding * 2 + columnsHeight(rows: rows, room: room, status: status) + (status ? statusHeight : 0)
     }
 }
 
@@ -99,27 +127,47 @@ final class QuickSwitcherController: NSObject, NSWindowDelegate {
     private let watcher = SearchBarWatcher()
     private(set) var mode = Mode.hidden
     private var panel: QuickSwitcherPanel?
-    private var contentHeight: CGFloat = 160
-    private var searchBar: CGRect?
+    /// The middle of the bar's top edge, which the strip sits on.
+    private var anchor: CGPoint?
     private var keyMonitor: Any?
+    private var pendingFollow: DispatchWorkItem?
+    /// Bumped on every show and hide, so a fade-out that finishes after the
+    /// strip was shown again leaves it alone.
+    private var generation = 0
+    /// Where the strip was last sent; mid-animation its frame is somewhere between.
+    private var placed = CGRect.zero
+    private var cancellables: Set<AnyCancellable> = []
 
-    static let width: CGFloat = 600
+    private static let gap: CGFloat = 8
 
     init(model: QuickSwitcherModel) {
         self.model = model
         super.init()
         model.close = { [weak self] in self?.hide() }
         watcher.onShow = { [weak self] frame in self?.showAbove(frame) }
+        watcher.onMove = { [weak self] frame in self?.follow(frame) }
         watcher.onHide = { [weak self] in self?.searchBarClosed() }
+        // A list or the status line changing while it is up resizes it smoothly.
+        Publishers.Merge4(
+            model.routines.objectWillChange.map { _ in () },
+            model.browsers.$browsers.map { _ in () },
+            model.git.$accounts.map { _ in () },
+            model.$status.map { _ in () }
+        )
+        .receive(on: RunLoop.main)
+        .sink { [weak self] in self?.relayout(animated: true) }
+        .store(in: &cancellables)
     }
 
-    var isVisible: Bool { panel?.isVisible == true }
+    var isVisible: Bool { panel?.isVisible == true && mode != .hidden }
     var window: NSWindow? { panel }
     var followsSearchBar: Bool { watcher.isWatching }
 
-    /// Starts or stops following Search or Ask, as the setting says.
+    /// Starts or stops following Search or Ask, as the setting says, and
+    /// gets the strip ready so the first ⌘Space shows it at once.
     func applySettings() {
         QuickSwitcherSettings.aboveSearchBar ? watcher.start() : watcher.stop()
+        prewarm()
     }
 
     func toggle() {
@@ -129,24 +177,37 @@ final class QuickSwitcherController: NSObject, NSWindowDelegate {
     /// Centred where Spotlight would be, and focused so Esc closes it.
     func showOnItsOwn() {
         let panel = makePanelIfNeeded()
-        if mode == .hidden { model.prepare() }
         mode = .onItsOwn
-        searchBar = nil
-        place()
+        anchor = nil
+        model.status = nil
+        present(panel)
         NSApp.activate(ignoringOtherApps: true)
-        panel.makeKeyAndOrderFront(nil)
+        panel.makeKey()
         watchEscape()
     }
 
     private func showAbove(_ bar: CGRect) {
         guard mode != .onItsOwn else { return }
         let panel = makePanelIfNeeded()
-        if mode == .hidden { model.prepare() }
+        anchor = CGPoint(x: bar.midX, y: bar.maxY)
+        guard mode == .hidden else { return relayout(animated: true) }
         mode = .aboveSearchBar
-        searchBar = bar
-        place()
+        model.status = nil
         // In front, but the bar keeps the keyboard.
-        panel.orderFrontRegardless()
+        present(panel)
+    }
+
+    /// The bar moved or resized. Results growing under it change nothing;
+    /// its top edge moving does, once it has settled.
+    private func follow(_ bar: CGRect) {
+        guard mode == .aboveSearchBar else { return }
+        let moved = CGPoint(x: bar.midX, y: bar.maxY)
+        if let anchor, abs(moved.x - anchor.x) < 1.5, abs(moved.y - anchor.y) < 1.5 { return }
+        anchor = moved
+        pendingFollow?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.relayout(animated: true) }
+        pendingFollow = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08, execute: work)
     }
 
     private func searchBarClosed() {
@@ -163,9 +224,23 @@ final class QuickSwitcherController: NSObject, NSWindowDelegate {
     func hide() {
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
         keyMonitor = nil
-        panel?.orderOut(nil)
+        pendingFollow?.cancel()
+        guard mode != .hidden, let panel else { return }
         mode = .hidden
-        searchBar = nil
+        anchor = nil
+        generation += 1
+        let current = generation
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.12
+            context.timingFunction = CAMediaTimingFunction(name: .easeIn)
+            panel.animator().alphaValue = 0
+        } completionHandler: { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.generation == current else { return }
+                panel.orderOut(nil)
+                self.model.refresh()
+            }
+        }
     }
 
     func windowDidResignKey(_ notification: Notification) {
@@ -177,34 +252,73 @@ final class QuickSwitcherController: NSObject, NSWindowDelegate {
 
     // MARK: Placing
 
-    private func place() {
-        guard let panel else { return }
-        let size = CGSize(width: Self.width, height: contentHeight)
-        var origin: CGPoint
-        if let bar = searchBar {
-            // Just above the bar, centred on it. Its results grow downward, so
-            // the switches stay above, scrolling if the room there is short.
-            let gap: CGFloat = 8
-            origin = CGPoint(x: bar.midX - size.width / 2, y: bar.maxY + gap)
-            if let screen = NSScreen.screens.first(where: { $0.frame.intersects(bar) }) {
-                let visible = screen.visibleFrame
-                origin.x = min(max(origin.x, visible.minX + 8), visible.maxX - size.width - 8)
-                let room = visible.maxY - origin.y
-                if model.maxHeight != room { model.maxHeight = room }
-            }
-        } else {
-            if model.maxHeight != .infinity { model.maxHeight = .infinity }
-            let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
+    /// Where the strip goes and how big it is, worked out before it shows.
+    private func targetFrame() -> CGRect {
+        let width = SwitchStripLayout.width
+        let hasStatus = model.status != nil
+        if let anchor {
+            let screen = NSScreen.screens.first { $0.frame.contains(CGPoint(x: anchor.x, y: anchor.y - 1)) } ?? NSScreen.main
             let visible = screen?.visibleFrame ?? .zero
-            origin = CGPoint(x: visible.midX - size.width / 2, y: visible.maxY - visible.height * 0.22 - size.height)
+            let bottom = anchor.y + Self.gap
+            // Its results grow downward, so the strip stays above the bar,
+            // scrolling when the room there is short.
+            let room = visible.maxY - bottom
+            if model.room != room { model.room = room }
+            let height = SwitchStripLayout.height(rows: model.rowCount, room: room, status: hasStatus)
+            let x = min(max(anchor.x - width / 2, visible.minX + 8), visible.maxX - width - 8)
+            return CGRect(x: x, y: bottom, width: width, height: height)
         }
-        panel.setFrame(CGRect(origin: origin, size: size), display: true)
+        if model.room != .infinity { model.room = .infinity }
+        let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
+        let visible = screen?.visibleFrame ?? .zero
+        let height = SwitchStripLayout.height(rows: model.rowCount, room: .infinity, status: hasStatus)
+        return CGRect(x: visible.midX - width / 2, y: visible.maxY - visible.height * 0.22 - height, width: width, height: height)
     }
 
-    fileprivate func fit(height: CGFloat) {
-        guard height > 0, abs(height - contentHeight) > 0.5 else { return }
-        contentHeight = height
-        if isVisible { place() }
+    /// Sized and laid out first, then faded in with a small rise, the way
+    /// Search or Ask itself arrives.
+    private func present(_ panel: QuickSwitcherPanel) {
+        generation += 1
+        let frame = targetFrame()
+        placed = frame
+        panel.alphaValue = 0
+        panel.setFrame(frame.offsetBy(dx: 0, dy: -6), display: false)
+        panel.contentView?.layoutSubtreeIfNeeded()
+        panel.orderFrontRegardless()
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.16
+            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            panel.animator().alphaValue = 1
+            panel.animator().setFrame(frame, display: true)
+        }
+    }
+
+    private func relayout(animated: Bool) {
+        guard let panel, mode != .hidden else { return }
+        let frame = targetFrame()
+        guard frame.integral != placed.integral else { return }
+        placed = frame
+        if animated {
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.15
+                context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                panel.animator().setFrame(frame, display: true)
+            }
+        } else {
+            panel.setFrame(frame, display: true)
+        }
+    }
+
+    /// Builds the window and draws it once, unseen, so the first showing
+    /// does not pay for it.
+    private func prewarm() {
+        guard panel == nil else { return }
+        let panel = makePanelIfNeeded()
+        panel.alphaValue = 0
+        panel.setFrame(targetFrame(), display: false)
+        panel.orderFrontRegardless()
+        panel.displayIfNeeded()
+        panel.orderOut(nil)
     }
 
     private func watchEscape() {
@@ -219,7 +333,7 @@ final class QuickSwitcherController: NSObject, NSWindowDelegate {
     private func makePanelIfNeeded() -> QuickSwitcherPanel {
         if let panel { return panel }
         let panel = QuickSwitcherPanel(
-            contentRect: NSRect(x: 0, y: 0, width: Self.width, height: contentHeight),
+            contentRect: NSRect(x: 0, y: 0, width: SwitchStripLayout.width, height: 160),
             styleMask: [.borderless, .nonactivatingPanel, .fullSizeContentView],
             backing: .buffered, defer: false
         )
@@ -227,19 +341,18 @@ final class QuickSwitcherController: NSObject, NSWindowDelegate {
         panel.becomesKeyOnlyIfNeeded = true
         panel.isReleasedWhenClosed = false
         panel.hidesOnDeactivate = false
-        // Above Search or Ask, which sits at the pop-up level's neighbours.
+        // Above Search or Ask, which sits just under the pop-up level.
         panel.level = .popUpMenu
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
         panel.backgroundColor = .clear
         panel.isOpaque = false
         panel.hasShadow = true
+        panel.animationBehavior = .none
         panel.delegate = self
 
         let host = FirstClickHostingView(rootView: SwitchStrip(
             model: model, routines: model.routines, browsers: model.browsers, git: model.git
-        ) { [weak self] height in
-            self?.fit(height: height)
-        })
+        ))
         panel.contentView = Self.glass(around: host, cornerRadius: 24)
         self.panel = panel
         return panel
@@ -286,22 +399,18 @@ final class QuickSwitcherController: NSObject, NSWindowDelegate {
 
 // MARK: - View
 
-/// Routines, default browser and GitHub account, a column each.
+/// Routines, default browser and GitHub account, a column each. Fills the
+/// window, which has already been sized to fit.
 struct SwitchStrip: View {
     @ObservedObject var model: QuickSwitcherModel
     @ObservedObject var routines: RoutinesModule
     @ObservedObject var browsers: BrowsersModule
     @ObservedObject var git: GitAccountsModule
-    let heightChanged: (CGFloat) -> Void
 
-    /// Rows a column shows before it scrolls.
-    private let visibleRows = 6
-    private let rowHeight: CGFloat = 28
-    private let headerHeight: CGFloat = 20
-    private let padding: CGFloat = 10
+    private typealias Layout = SwitchStripLayout
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: 0) {
                 column("Routines", symbol: "play.circle") {
                     if routines.routines.isEmpty { placeholder("Add some in Tideline") }
@@ -329,29 +438,16 @@ struct SwitchStrip: View {
                     }
                 }
             }
-            .frame(height: columnsHeight)
+            .frame(height: Layout.columnsHeight(rows: model.rowCount, room: model.room, status: model.status != nil))
 
             if let status = model.status {
                 Text(status).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     .padding(.horizontal, 10)
+                    .frame(height: Layout.statusHeight)
             }
         }
-        .padding(.horizontal, padding)
-        .padding(.vertical, padding)
-        .frame(width: QuickSwitcherController.width)
-        .fixedSize(horizontal: false, vertical: true)
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { heightChanged($0) }
-    }
-
-    private var rowCount: Int {
-        max(routines.routines.count, browsers.menuBrowsers.count, git.accounts.count)
-    }
-
-    /// Every row when there is room, fewer (scrolling) when there is not.
-    private var columnsHeight: CGFloat {
-        let full = headerHeight + CGFloat(min(max(rowCount, 1), visibleRows)) * rowHeight
-        let room = model.maxHeight - padding * 2 - (model.status == nil ? 0 : 22)
-        return max(headerHeight + rowHeight, min(full, room))
+        .padding(Layout.padding)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
     private func column<Content: View>(_ title: String, symbol: String, @ViewBuilder content: () -> Content) -> some View {
@@ -360,7 +456,7 @@ struct SwitchStrip: View {
                 .font(.caption2.weight(.semibold))
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 8)
-                .frame(height: headerHeight - 2)
+                .frame(height: Layout.headerHeight - 2)
             ScrollView(.vertical) {
                 VStack(spacing: 0) { content() }
             }
@@ -406,7 +502,7 @@ private struct SwitchRow: View {
                 }
             }
             .padding(.horizontal, 8)
-            .frame(height: 26)
+            .frame(height: SwitchStripLayout.rowHeight - 2)
             .background(background, in: RoundedRectangle(cornerRadius: 8))
             .contentShape(Rectangle())
         }
