@@ -381,15 +381,27 @@ final class EditorWindowController: NSWindowController {
         }
     }
 
-    /// Diagnostics: hands three emoji to the canvas the way the Mac's emoji
-    /// picker does, at three points, clicks the last onto the image twice
-    /// more (the second held and dragged), then opens the picker.
-    func demonstrateEmoji() {
+    /// Diagnostics, and the README's picture: marks the capture up with a
+    /// box, an arrow, a label and numbered steps, hands an emoji to the canvas
+    /// the way the Mac's emoji picker does, and clicks it onto the image twice
+    /// more (the second held and dragged). Placed for the Routines page
+    /// (`diagnose/snapshot/editor/settings-routines`).
+    func demonstrate() {
         let size = editorDocument.pixelSize
-        for (index, emoji) in ["👍", "🐛", "🚀"].enumerated() {
-            canvas.chooseEmoji(at: CGPoint(x: size.width * CGFloat(index + 1) / 4, y: size.height * 0.6))
-            canvas.insertText(emoji, replacementRange: NSRange(location: NSNotFound, length: 0))
+        func at(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: size.width * x, y: size.height * y) }
+        var style = AnnotationStyle()
+        style.lineWidth = 6
+        style.fontSize = 34
+        editorDocument.add(Annotation(kind: .rectangle, rect: CGRect(origin: at(0.672, 0.345), size: CGSize(width: size.width * 0.305, height: size.height * 0.068)), style: style))
+        editorDocument.add(Annotation(kind: .arrow, points: [at(0.445, 0.49), at(0.665, 0.40)], style: style))
+        var label = Annotation(kind: .text, rect: CGRect(origin: at(0.262, 0.465), size: .zero), text: "From Shortcuts", style: style)
+        label.rect.size = AnnotationRenderer.measuredSize(for: label)
+        editorDocument.add(label)
+        for (index, y) in [0.30, 0.343, 0.386].enumerated() {
+            editorDocument.add(Annotation(kind: .counter, rect: CGRect(origin: at(0.415, y), size: .zero), style: style, counterValue: index + 1))
         }
+        canvas.chooseEmoji(at: at(0.715, 0.576))
+        canvas.insertText("✅", replacementRange: NSRange(location: NSNotFound, length: 0))
         window?.layoutIfNeeded()
         let image = canvas.imageRect
         func send(_ type: NSEvent.EventType, x: CGFloat, y: CGFloat) {
@@ -404,15 +416,11 @@ final class EditorWindowController: NSWindowController {
             default: canvas.mouseUp(with: event)
             }
         }
-        send(.leftMouseDown, x: 0.6, y: 0.85)
-        send(.leftMouseUp, x: 0.6, y: 0.85)
-        send(.leftMouseDown, x: 0.75, y: 0.75)
-        send(.leftMouseDragged, x: 0.85, y: 0.85)
-        send(.leftMouseUp, x: 0.85, y: 0.85)
-        if let button = toolButtons[.emoji] {
-            selectTool(.emoji, remember: false)
-            openEmojiPicker(under: button)
-        }
+        send(.leftMouseDown, x: 0.715, y: 0.638)
+        send(.leftMouseUp, x: 0.715, y: 0.638)
+        send(.leftMouseDown, x: 0.69, y: 0.68)
+        send(.leftMouseDragged, x: 0.715, y: 0.70)
+        send(.leftMouseUp, x: 0.715, y: 0.70)
     }
 
     func showAndFocus() {
