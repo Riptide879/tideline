@@ -7,15 +7,19 @@ import ApplicationServices
 /// On macOS 27 the bar belongs to Siri's process (`com.apple.campo`): a
 /// system dialog window holding a search field. Its accessibility
 /// notifications say when that field takes the keyboard (the earliest sign
-/// of opening), and when the window moves, resizes and goes away, so nothing
-/// polls. Needs Tideline's Accessibility permission.
+/// of opening), and when the window moves, resizes and goes away. Needs
+/// Tideline's Accessibility permission.
 ///
 /// The window fills the screen while the bar animates in, shrinks to the bar
 /// (520 points wide) once it has arrived, and fills the screen again the
 /// moment it starts to close, about a tenth of a second after Esc; Siri only
-/// reports it destroyed some 0.7 seconds after that. So filling the screen
-/// again, after having been bar-sized, is when it closes. Typing never does
-/// that: results only make the bar taller.
+/// reports it destroyed some 0.7 seconds after that. But it also fills the
+/// screen, after arriving, to animate in its categories (Applications,
+/// Files, Actions, Clipboard) when the pointer first moves, for most of a
+/// second, and for as long as search results show, since their row of
+/// filters runs wider than the bar. Closing fades the window out at once and
+/// the others leave it opaque, so while it fills the screen after arriving
+/// its opacity is read, every 50 ms, until it fades or shrinks to the bar.
 @MainActor
 final class SearchBarWatcher {
     static let siriBundleID = "com.apple.campo"
@@ -35,6 +39,8 @@ final class SearchBarWatcher {
     /// When the bar last closed: focus notifications trailing a close must
     /// not open it again.
     private var closedAt = Date.distantPast
+    /// Reads the window's opacity while it fills the screen again.
+    private var fillCheck: Timer?
     private var workspaceObservers: [NSObjectProtocol] = []
 
     var isWatching: Bool { observer != nil }
@@ -100,6 +106,7 @@ final class SearchBarWatcher {
         }
         observer = nil
         observedPID = nil
+        endFillCheck()
         if bar != nil { onHide() }
         bar = nil
     }
@@ -121,15 +128,15 @@ final class SearchBarWatcher {
             if let window, window.width <= Self.barSizedWidth {
                 arrived = true
             } else if arrived {
-                // Filling the screen again: the bar has started to close.
-                return closed()
+                // Filling the screen again: closing, or making room.
+                return checkFill(of: element)
             }
             if let frame = Self.barFrame(field: bar.field, window: bar.window) { onMove(frame) }
         case kAXUIElementDestroyedNotification:
             guard let bar, CFEqual(bar.window, element) else { return }
-            closed()
+            closed("its window was destroyed")
         case kAXApplicationHiddenNotification:
-            closed()
+            closed("Siri was hidden")
         default:
             break
         }
@@ -137,8 +144,41 @@ final class SearchBarWatcher {
 
     private static let barSizedWidth: CGFloat = 1000
 
-    private func closed() {
+    /// Closing if the window fades, or is gone from the screen for longer
+    /// than a reading can lag a resize; otherwise checked again until it
+    /// shrinks back to the bar.
+    private func checkFill(of window: AXUIElement) {
+        guard fillCheck == nil else { return }
+        var lastSeen = Date()
+        let check = { [weak self] in
+            guard let self, let bar = self.bar, CFEqual(bar.window, window),
+                  let frame = Self.frame(of: window), frame.width > Self.barSizedWidth else {
+                self?.endFillCheck()
+                return
+            }
+            let now = Date()
+            if let opacity = self.opacity(of: window) {
+                lastSeen = now
+                if opacity < 0.9 { return self.closed("its window filled the screen and faded") }
+            } else if now.timeIntervalSince(lastSeen) > 0.2 {
+                return self.closed("its window filled the screen and left it")
+            }
+        }
+        fillCheck = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { _ in
+            MainActor.assumeIsolated { check() }
+        }
+        check()
+    }
+
+    private func endFillCheck() {
+        fillCheck?.invalidate()
+        fillCheck = nil
+    }
+
+    private func closed(_ reason: String) {
+        endFillCheck()
         guard bar != nil else { return }
+        Log.app.info("Search or Ask closed: \(reason, privacy: .public)")
         bar = nil
         arrived = false
         closedAt = Date()
@@ -186,12 +226,31 @@ final class SearchBarWatcher {
     /// Accessibility frames are top-left based across all screens; AppKit's
     /// are bottom-left based on the primary screen.
     private static func frame(of element: AXUIElement) -> CGRect? {
+        guard let frame = topLeftFrame(of: element), let primary = NSScreen.screens.first else { return nil }
+        return CGRect(x: frame.minX, y: primary.frame.maxY - frame.maxY, width: frame.width, height: frame.height)
+    }
+
+    private static func topLeftFrame(of element: AXUIElement) -> CGRect? {
         var point = CGPoint.zero, size = CGSize.zero
         guard let position = attribute(element, kAXPositionAttribute), let extent = attribute(element, kAXSizeAttribute),
               AXValueGetValue(position as! AXValue, .cgPoint, &point),
-              AXValueGetValue(extent as! AXValue, .cgSize, &size),
-              let primary = NSScreen.screens.first else { return nil }
-        return CGRect(x: point.x, y: primary.frame.maxY - point.y - size.height, width: size.width, height: size.height)
+              AXValueGetValue(extent as! AXValue, .cgSize, &size) else { return nil }
+        return CGRect(origin: point, size: size)
+    }
+
+    /// The window's opacity as the window server has it, found by owner and
+    /// frame (both top-left based); nil while it is not on screen there.
+    private func opacity(of window: AXUIElement) -> Double? {
+        guard let observedPID, let frame = Self.topLeftFrame(of: window) else { return nil }
+        let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+        for info in windows where (info[kCGWindowOwnerPID as String] as? Int).map(pid_t.init) == observedPID {
+            guard let bounds = info[kCGWindowBounds as String] as? [String: Any],
+                  let rect = CGRect(dictionaryRepresentation: bounds as CFDictionary),
+                  abs(rect.minX - frame.minX) < 1, abs(rect.minY - frame.minY) < 1,
+                  abs(rect.width - frame.width) < 1, abs(rect.height - frame.height) < 1 else { continue }
+            return info[kCGWindowAlpha as String] as? Double ?? 1
+        }
+        return nil
     }
 
     private static func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
