@@ -1,9 +1,7 @@
-# Copy to Config/Local.mk and set your own code signing identity. That file is
+# `make setup` writes Config/Local.mk for you. To use an identity of your own
+# instead, copy this file to Config/Local.mk and name it. Config/Local.mk is
 # gitignored, so your identity stays on your machine.
 #
 # List the identities you have with:
 #     security find-identity -v -p codesigning
-#
-# The Glimpse README ("Why signing matters here") shows how to create a
-# self-signed one; Tideline can share it with Glimpse and EdgeSlide.
-SIGN_ID := Glimpse Local Signing
+SIGN_ID := Tideline Local Signing

@@ -150,7 +150,9 @@ enum SpotlightProbe {
             note("open")
             if let strip = AppDelegate.shared?.switcher.window, strip.isVisible {
                 lines.append("  switches: \(strip.frame)")
-                Task { _ = try? await Snapshot.capture(strip, name: "switches-above-search") }
+                // The bar and the switches together, over the desktop picture.
+                let ids = siriBarWindowIDs() + [CGWindowID(strip.windowNumber)]
+                Task { _ = try? await Snapshot.capture(around: ids, margin: 48, name: "switches-above-search") }
             }
             if let pid = SpotlightProbe.siri { lines += dumpTree(AXUIElementCreateApplication(pid)) }
             SpotlightProbe.events.append(String(format: "%.3f Escape pressed", Date().timeIntervalSince(SpotlightProbe.start)))
@@ -227,6 +229,15 @@ enum SpotlightProbe {
             let event = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(key), keyDown: down)
             event?.flags = flags
             event?.post(tap: .cghidEventTap)
+        }
+    }
+
+    /// Siri's bar windows on screen, by number.
+    private static func siriBarWindowIDs() -> [CGWindowID] {
+        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+        return list.compactMap { window in
+            guard window[kCGWindowOwnerName as String] as? String == "Siri", window[kCGWindowLayer as String] as? Int == 23 else { return nil }
+            return window[kCGWindowNumber as String] as? CGWindowID
         }
     }
 

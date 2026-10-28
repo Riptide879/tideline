@@ -20,6 +20,52 @@ enum Snapshot {
         return file
     }
 
+    /// The part of the screen around the windows numbered `ids`, drawn with
+    /// only them and the desktop picture: other apps' windows stay out of it.
+    @MainActor
+    static func capture(around ids: [CGWindowID], margin: CGFloat, name: String) async throws -> URL {
+        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        let targets = content.windows.filter { ids.contains($0.windowID) }
+        guard let first = targets.first,
+              let display = content.displays.first(where: { $0.frame.intersects(first.frame) }) else {
+            throw CaptureError.captureFailed("the windows are not on screen")
+        }
+        let desktop = Int(CGWindowLevelForKey(.desktopWindow))
+        let wallpaper = content.windows.filter { window in
+            let owner = window.owningApplication?.bundleIdentifier ?? ""
+            return owner.localizedCaseInsensitiveContains("wallpaper") || owner == "com.apple.dock" && window.windowLayer == desktop
+        }
+        let area = targets.map(\.frame).reduce(first.frame) { $0.union($1) }
+            .insetBy(dx: -margin, dy: -margin).intersection(display.frame)
+        let screen = NSScreen.screens.first {
+            ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value == display.displayID
+        }
+        let scale = screen?.backingScaleFactor ?? 2
+        let config = SCStreamConfiguration()
+        config.sourceRect = area.offsetBy(dx: -display.frame.minX, dy: -display.frame.minY)
+        config.width = Int(area.width * scale)
+        config.height = Int(area.height * scale)
+        config.showsCursor = false
+        let image = try await SCScreenshotManager.captureImage(
+            contentFilter: SCContentFilter(display: display, including: wallpaper + targets), configuration: config
+        )
+        guard let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else {
+            throw CaptureError.captureFailed("could not encode the image")
+        }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appendingPathComponent("snapshot-\(name).png")
+        try png.write(to: file, options: .atomic)
+        return file
+    }
+
+    /// A snapshot saved earlier, such as `settings-routines`, to mark up in
+    /// the editor.
+    static func saved(_ name: String) -> CGImage? {
+        let file = folder.appendingPathComponent("snapshot-\(name).png")
+        guard let source = CGImageSourceCreateWithURL(file as CFURL, nil) else { return nil }
+        return CGImageSourceCreateImageAtIndex(source, 0, nil)
+    }
+
     /// A stand-in screenshot for the editor: a light window with a few lines.
     static func sampleCapture() -> CGImage? {
         let size = CGSize(width: 1400, height: 800)

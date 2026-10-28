@@ -20,8 +20,8 @@ enum Module: String, CaseIterable, Identifiable {
 
     var summary: String {
         switch self {
-        case .capture: return "Hotkey region capture with an annotation editor (formerly Glimpse)."
-        case .gestures: return "Slide along a trackpad edge for volume and brightness (formerly EdgeSlide)."
+        case .capture: return "Hotkey region capture with an annotation editor."
+        case .gestures: return "Slide along a trackpad edge for volume and brightness."
         case .browsers: return "Switch the default browser from the menu bar, with launcher apps."
         case .apps: return "Keeps the apps in your GitHub manifest installed."
         }

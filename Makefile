@@ -8,16 +8,20 @@ INSTALL   := /Applications/$(APP).app
 
 # Signing identity. Ad-hoc ("-") works on any Mac with no setup, but its
 # signature changes on every build, so macOS drops the Screen Recording and
-# Accessibility grants each time. Put a stable identity in Config/Local.mk
-# (gitignored; see Config/Local.mk.example) and the grants survive rebuilds.
+# Accessibility grants each time. `make setup` makes a stable identity and
+# names it in Config/Local.mk (gitignored), and the grants survive rebuilds.
 SIGN_ID := -
 -include Config/Local.mk
 
 BIN_DIR = $(shell swift build -c release --show-bin-path)
 
-.PHONY: all app run install test icon clean
+.PHONY: all setup app run install test icon clean
 
 all: app
+
+# Once per Mac: a self-signed code-signing identity, named in Config/Local.mk.
+setup:
+	@tools/setup-signing.sh
 
 app:
 	swift build -c release --product $(APP)

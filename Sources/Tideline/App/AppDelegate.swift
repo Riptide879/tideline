@@ -251,8 +251,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// to that browser and then presses Keep, which tests the dialog search
     /// without changing anything, and writes the dialog's structure to a file.
     /// `diagnose/snapshot/switcher[/<search>]`, `diagnose/snapshot/settings/<tab>`
-    /// and `diagnose/snapshot/editor` (a sample capture with emoji placed) open
-    /// that window and save a picture of it (see `Snapshot`).
+    /// and `diagnose/snapshot/editor[/<earlier snapshot>]` (a sample capture,
+    /// or that snapshot, marked up) open that window and save a picture of it
+    /// (see `Snapshot`).
     /// `diagnose/spotlight[/hover|/type]` opens Search or Ask and records how
     /// its windows behave (see `SpotlightProbe`).
     /// Off unless `defaults write com.tideline.app debug.diagnostics -bool YES`,
@@ -275,17 +276,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func snapshot(_ parts: [String]) {
         let window: NSWindow?
+        var shownForPicture = false
         switch parts[0] {
         case "switcher":
-            if !switcher.isVisible { switcher.showOnItsOwn() }
+            if !switcher.isVisible {
+                switcher.showOnItsOwn()
+                shownForPicture = true
+            }
             window = switcher.window
         case "settings":
             showSettings(tab: parts.dropFirst().first.flatMap(SettingsRouter.Tab.init(rawValue:)) ?? .general)
             window = settingsWindow?.window
         case "editor":
-            guard let sample = Snapshot.sampleCapture() else { return }
+            let saved = parts.dropFirst().first.flatMap(Snapshot.saved)
+            guard let sample = saved ?? Snapshot.sampleCapture() else { return }
             let editor = capture.openEditor(sample)
-            editor.demonstrateEmoji()
+            editor.demonstrate()
             window = editor.window
         default:
             return
@@ -301,8 +307,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             } catch {
                 Log.app.error("Snapshot failed: \(error.localizedDescription, privacy: .public)")
             }
-            // A sample editor is only there for the picture.
+            // A sample editor, or switches it opened, are only there for the picture.
             if parts[0] == "editor" { window.close() }
+            if shownForPicture { switcher.hide() }
         }
     }
 
