@@ -1,604 +1,243 @@
-# Tideline
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/icon-dark.png">
+    <img src="docs/images/icon-light.png" width="128" height="128" alt="The Tideline icon: a sun setting on a wave">
+  </picture>
+</p>
 
-One menu-bar app for keeping a work Mac and a personal Mac in step, and the
-line between work and the rest of the day where you want it. It started as the
-productivity setup that used to be three projects and a handful of scripts:
+<h1 align="center">Tideline</h1>
 
-| Module | What it does | Was |
-| --- | --- | --- |
-| **Screen Capture** | Hotkey, drag a region, annotate (arrows, text, counters, emoji, blur), copy or save | Glimpse |
-| **Trackpad Edges** | Hold a modifier and slide along a trackpad edge for volume, brightness and keyboard backlight | EdgeSlide |
-| **Default Browser** | Switch the default browser from the menu bar, with per-browser icons and "Set X Default" launcher apps | `set-default-browser.applescript` + `build-browser-applets.sh` |
-| **App Manager** | Keeps the apps listed in a YAML file on GitHub installed on every Mac. An MDM-lite for your own machines | new |
-| **Routines** | Start Work, Stop Work and the like: open, hide and quit sets of apps, switch the default browser and GitHub account, run a Shortcut | Apple Shortcuts |
-| **Quick Switcher** | One-click switches for routines, default browser and GitHub account, shown above macOS's Search or Ask (⌘Space) | new |
+<p align="center">
+  One menu-bar app that keeps a work Mac and a personal Mac in step,<br>
+  and puts the line between work and the rest of the day where you want it.
+</p>
 
-Everything is managed in the **Tideline window** (**Open Tideline…** in the menu,
-or ⌘, while it is open): a sidebar with About, General, Routines & Switcher,
-Default Browser, GitHub Accounts, App Manager, Screen Capture and Trackpad Edges.
-"Settings → X" below means that page. Each component has an on/off switch at the
-top of its page; one that is off registers nothing: no hotkey, no trackpad
-reader, no timer. **About** explains what each part does and what Tideline is
-built for.
+<p align="center">
+  macOS 14 or later &nbsp;·&nbsp; Apple silicon &nbsp;·&nbsp; Swift and Apple's frameworks, no third-party code
+</p>
 
-Requires macOS 14 or later. Built on Apple silicon; no dependencies beyond Xcode
-or the Command Line Tools. Where it is headed is in [ROADMAP.md](ROADMAP.md).
+<p align="center">
+  <img src="docs/images/switches-above-search.jpg" width="600" alt="Tideline's switches for routines, default browser and GitHub account, sitting above macOS's Search or Ask bar">
+</p>
 
-Tideline was called SuperApp until October 2026. See "Moving over from SuperApp"
-below.
+<p align="center"><sub>Press ⌘Space as usual: your routines, default browser and GitHub account are one click away, right above Search or Ask.</sub></p>
 
 ---
 
-## Build and install
+## What it does
 
-```bash
-make install        # builds build/Tideline.app, copies it to /Applications, opens it
-```
-
-Other targets: `make app` (build only), `make run` (build and open from
-`build/`), `make test`, `make icon`, `make clean`.
-
-### Icon
-
-The icon is [`Resources/Tideline.icon`](Resources/Tideline.icon), an Icon
-Composer document: a sun setting on a wave, in glass layers over a coral to plum
-gradient, with its own darker gradient for dark mode. macOS draws every
-appearance from it (light, dark, clear and tinted) at every size. `make app`
-compiles it with `actool`, which comes with Xcode; without Xcode the build uses
-`Resources/AppIcon.icns`, which `make icon` refreshes. The menu-bar icon is the
-same sun and wave drawn as a template image, so it follows the menu bar's
-light or dark appearance.
-
-### Signing
-
-macOS keys the Screen Recording and Accessibility grants to the app's code
-signature. An ad-hoc signature changes on every build, so the grants are lost
-each time. `Config/Local.mk` (gitignored) names a stable identity instead:
-
-```bash
-cp Config/Local.mk.example Config/Local.mk   # SIGN_ID := Glimpse Local Signing
-```
-
-That is the self-signed certificate already made for Glimpse and EdgeSlide; the
-Glimpse README's "Why signing matters here" shows how to create one on a new
-Mac. Without `Config/Local.mk` the build signs ad-hoc and still works.
-
-### Permissions
-
-| Grant | Needed by |
+| Part | What it does |
 | --- | --- |
-| Screen & System Audio Recording | Screen Capture |
-| Accessibility | Trackpad Edges (media keys, pointer freeze) and Default Browser (pressing "Use …" in the confirmation dialog) |
+| **Quick Switcher** | Press ⌘Space and one-click switches appear above Search or Ask: run a routine, change the default browser or the GitHub account. ⌥Space shows them on their own. |
+| **Routines** | Start Work, Stop Work and the like: open, hide and quit sets of apps, then switch browser, GitHub account and Focus, all in one go. |
+| **Default Browser** | Switch from the menu bar, the switcher or a launcher app, with the macOS confirmation answered for you. |
+| **GitHub Accounts** | Move `gh` and `git` between accounts in one click, each committing under its own name and email. |
+| **App Manager** | Keeps the apps listed in a file on GitHub installed on every Mac, from GitHub releases, Homebrew or the App Store, checking every download before it is installed. |
+| **Screen Capture** | A shortcut, a dragged region, then arrows, boxes, text, numbered steps, emoji stamps, blur and crop before you copy or save. |
+| **Trackpad Edges** | Hold a modifier and slide along the trackpad's edge for volume, display brightness and keyboard backlight. |
 
-Settings → General shows both and opens the right pane. Quit and reopen Tideline
-after granting Screen Recording.
+Each part has its own page in the Tideline window (**Open Tideline…** in the menu-bar menu). Screen Capture, Trackpad Edges, Default Browser and App Manager can each be switched off, and one that is off registers nothing: no shortcut, no trackpad reader, no timer.
 
-### Moving over from SuperApp
+## A closer look
 
-Tideline has its own bundle identifier (`com.gregg.tideline`) and link scheme
-(`tideline://`). On a Mac that ran SuperApp, the first Tideline launch:
+### Quick Switcher and routines
 
-- copies SuperApp's settings, moves its Application Support folder (the app
-  list cache, icons, Homebrew catalog and install log), and moves a saved
-  GitHub token to Tideline's Keychain item
-- quits SuperApp, rebuilds its "Set X Default" launchers as Tideline's (the old
-  ones open `superapp://` links, which nothing answers any more), moves
-  SuperApp to the Trash, and clears its privacy grants
+The switches sit above Search or Ask without taking its keyboard, and close with it. Search, ask and Siri work as they always do. A routine is a named set of changes made together, and both Macs share them through the manifest.
 
-macOS ties privacy permissions to the bundle identifier, so grant Screen
-Recording and Accessibility again; the first-run window opens for it. If
-SuperApp opened at login, turn **Open Tideline at login** on in Settings →
-General.
+<p align="center"><img src="docs/images/routines.png" width="760" alt="The Routines and Switcher page, editing the Start Work routine"></p>
 
-### Moving over from Glimpse, EdgeSlide and the applets
+Every routine has a link, such as `tideline://routine/start-work`, so a Shortcut, a Focus automation, Raycast or a desktop button can run it too.
 
-On first launch Tideline copies your Glimpse and EdgeSlide settings (including a
-custom capture shortcut) and offers to quit both apps. Left running, they would
-hold the capture hotkey and double every trackpad-edge step. Remove them from
-**System Settings → General → Login Items** so they stay gone.
+### Default browser
 
-The old `Set Safari Default.app` / `Set Chrome Default.app` applets can be
-replaced from **Settings → Browsers → Build All Launchers**. The builder
-overwrites only launchers it made itself, or ones the old script made
-(`com.gregg.set-*`). The new launchers need no permissions, and the
-`defaultbrowser` Homebrew formula is no longer used.
+Every installed browser is listed, with the ones you want in the menu. A click makes it the default and presses **Use …** in the system's confirmation dialog. **Build Launcher** makes a `Set Safari Default.app`-style app for the Dock or Spotlight, and you can drop your own icon onto any browser.
 
----
+<p align="center"><img src="docs/images/browsers.png" width="760" alt="The Default Browser page listing Safari, Chrome, Firefox and others"></p>
 
-## The manifest
+### GitHub accounts
 
-[`manifest.yaml`](manifest.yaml) is the list of apps and browsers every Mac
-should have. Its header documents every key. A typical entry:
+Every account the GitHub CLI is signed in to, with the active one marked. Switching changes what `gh` uses and sets git's commit name and email. **Let git Use gh** makes `git clone`, `pull` and `push` in any terminal and in VS Code follow the active account too.
 
-```yaml
-apps:
-  - name: Thaw
-    bundle_id: com.stonerl.Thaw        # how Tideline knows it is installed
-    team_id: 456BPWQ6U5                 # who must have signed it
-    github: thaw-app/Thaw               # newest release...
-    asset: "Thaw_*.zip"                 # ...this file from it
-    brew: thaw                          # fallback, tried second
-    open_after_install: true
-```
+<p align="center"><img src="docs/images/github.png" width="760" alt="The GitHub Accounts page with two accounts, one active"></p>
 
-Sources are tried in the order written: `github:` (the newest release, with an
-optional `asset:` glob and `tag:` pin), `url:` (a fixed https download, with an
-optional `sha256:` pin), `brew:` (a Homebrew cask) and `mas:` (a Mac App Store
-app, by the number in its apps.apple.com link). `.dmg`, `.zip`, `.tar.gz` and
-`.pkg` all install.
+### App Manager
 
-### Homebrew itself
+A YAML manifest in this repository lists the apps every Mac should have. Tideline syncs it, shows what is missing, and installs from GitHub releases, a fixed download or Homebrew, or opens the App Store page for App Store apps. Before anything reaches `/Applications` it checks the bundle ID, the code signature, the signing team and notarization. **Add Apps…** searches the App Store and Homebrew together, so you rarely write YAML by hand. The details are in [docs/manifest.md](docs/manifest.md).
 
-The first entry in `apps:` installs Homebrew on a Mac that does not have it:
+<p align="center"><img src="docs/images/apps.png" width="760" alt="The App Manager page listing installed apps from the manifest"></p>
 
-```yaml
-  - name: Homebrew
-    path: [/opt/homebrew/bin/brew, /usr/local/bin/brew]
-    team_id: 927JGANW46
-    github: Homebrew/brew
-    asset: "Homebrew*.pkg"
-```
+### Screen capture
 
-It is a command-line tool, so it is found by path rather than bundle ID, and it
-installs from the signed, notarized package Homebrew publishes with each
-release. Like any package, that needs your administrator password, so it waits
-for one click on **Install**. An app whose only remaining source is `brew:`
-shows **Waiting for Homebrew** with an **Install Homebrew** button, and retries
-on its own once Homebrew is there, whether Tideline installed it or you did. If
-a manifest uses `brew:` sources without a Homebrew entry, Settings → Apps offers
-to add one (`--add-homebrew` does the same from Terminal).
+Press the capture shortcut (⌘⇧2 unless you change it), drag a region, and the editor opens. Mark it up with Draw, Line, Arrow, Rectangle, Ellipse, Highlight, Text, numbered Counters, Emoji, Blur, Pixelate and Crop, then **Copy** or **Save**.
 
-### Mac App Store apps
+For emoji, pick one from the Mac's emoji picker (the Emoji button or ⌃⌘Space). Each click on the image then stamps it, and holding the click lets you drag it into place.
 
-```yaml
-  - name: WireGuard
-    bundle_id: com.wireguard.macos
-    mas: 1451685025
-```
+<p align="center"><img src="docs/images/capture-editor.png" width="760" alt="The capture editor with a box, an arrow, a label, numbered steps and emoji stamps on a screenshot"></p>
 
-The App Store only installs from its own window, signed in to your Apple
-Account, so Tideline cannot install these unattended. A missing one shows
-**Get in App Store**, which opens its page so installing takes one click on
-**Get**. You get one notification when it goes missing, not one per launch.
-App Store apps need no `team_id`, since Apple signs and delivers them. With the
-[`mas`](https://github.com/mas-cli/mas) tool installed, right-click the row
-for **Install with mas in Terminal**; `mas` asks for an administrator
-password there.
+### Trackpad edges
 
-### Adding apps without writing YAML
+Hold ⌘ and slide one finger along the right edge of the trackpad for volume, or the left edge for display brightness. ⌥⌘ on either edge sets the keyboard backlight. The modifiers, edge width, sensitivity and sides can all be changed.
 
-**Add Apps…** (in Settings → Apps, the menu-bar menu, or
-`tideline://catalog/<search terms>`) searches the Mac App Store and Homebrew's
-catalog of about 7,000 apps together. Click **Add…** on a result to:
-
-- choose **Apps** or **Browsers**, whether it installs automatically, and
-  whether it opens once installed
-- see how Tideline will detect it (its bundle ID, from the App Store,
-  Homebrew's uninstall rules, or the copy already on this Mac) and whether it
-  is pinned to a signing team
-- preview the exact YAML, then **Add & Commit**
-
-For a Homebrew app that also publishes GitHub releases, the entry gets a
-`github:` source ahead of `brew:`, so Tideline's own checks run on the
-download. When the app is already installed here, its real bundle ID and
-signing team are used, so it can install unattended on your other Macs.
-
-In the Apps list, right-click a row for:
-
-- **Pin Team…**: pins an installed, unpinned app to the team that signed this
-  Mac's copy, so it can install unattended.
-- **Remove from Manifest…**: removes the entry for every Mac. It does not
-  uninstall anything.
-
-Homebrew's catalog is cached in `~/Library/Application Support/Tideline/Catalog`
-and refreshed daily, about 2 MB per download.
-
-### Where it is read from
-
-By default:
-
-```
-https://raw.githubusercontent.com/Riptide879/tideline/main/manifest.yaml
-```
-
-That is this repository's `main` branch, so every Mac running Tideline picks up
-edits on its next sync. For a file on GitHub, Tideline reads it through the
-contents API rather than the raw host, which caches for five minutes and
-could otherwise hand back the old file just after a change. Until the source can be reached, Tideline uses the copy
-bundled into the app, which is this file at build time.
-
-### Private repositories
-
-The repository is private, so reading the manifest needs a GitHub credential.
-Tideline uses, in order:
-
-1. A token saved in **Settings → Apps → Add Token…**, kept in the Keychain. The
-   narrowest choice is a fine-grained token with read-only **Contents** access
-   to this one repository.
-2. Otherwise, the GitHub CLI's login (`gh auth token`). On a Mac where you have
-   run `gh auth login`, nothing else is needed. Turn this off with **Use the gh
-   login** if you would rather it were never read.
-
-`gh` can be signed in to several accounts at once, a work one and a personal
-one, with only one *active*. Tideline asks `gh` for the account that owns the
-repository it is reading (`Riptide879` for this manifest), whichever is active,
-and only falls back to the active account when no signed-in account owns it.
-It never switches the active account.
-
-A credential is only attached to https requests for `raw.githubusercontent.com`
-and `api.github.com`: the manifest, icons next to it, and release lookups (where
-it also lifts the rate limit from 60 to 5,000 an hour). Downloads never carry
-it, and neither does any other host.
-
-GitHub answers a private file fetched without a token with a 404, so a 404 in
-Settings → Apps usually means "not signed in" rather than "not there".
-
-**Settings → Apps** changes the source. It takes any https URL, or a local file
-(point it at your clone while editing, then switch back).
-
-### Editing it in Tideline
-
-**Edit Manifest…** (in Settings → Apps, the menu-bar menu, or
-`tideline://manifest`) opens the manifest in an editor:
-
-- It checks the YAML as you type. A syntax error names its line (click it to
-  jump there), and the status bar sums up what your edit changes ("adds Brave,
-  removes Opera").
-- **Commit** saves to GitHub as a commit on the source's branch, with a message
-  you can edit. **Save** writes a local file in place. Either way Tideline
-  applies the new list at once, and every other Mac picks it up on its next
-  sync.
-- Right-click any row in the Apps list and choose **Edit in Manifest…** to jump
-  to that entry.
-
-Tideline only saves on top of the version you opened. If someone changed the
-file on GitHub in the meantime, it refuses, and offers to copy your edits to
-the clipboard and reload. It never saves YAML that does not parse. Committing
-needs a credential that can push: the `gh` login can; a fine-grained token
-needs **Contents: Read and write**.
-
-A save made here is a commit your local clone does not have yet, so
-`git pull` before pushing from the clone.
-
-### Hiding rows
-
-Hover over a row in the Apps list and click the eye, or right-click it and
-choose **Hide on This Mac**. The Browsers section's **Show** menu hides every
-browser this Mac does not have in one go. **Show N hidden** at the bottom
-brings them back.
-
-Hiding only affects what this Mac shows. Hidden rows leave the list, the menu
-and the badge, and **Install All Missing** skips them. The manifest still
-decides what installs on its own; to stop that, edit the entry.
-
-Tideline re-reads the manifest on launch, every `sync_interval_hours` (default
-6), after the Mac wakes, and on **Sync Now**. It sends an ETag, so an unchanged
-file costs a 304. It caches the last copy that parsed, so an offline launch
-still knows the list, and a copy that fails to parse never replaces one that
-worked. A bad entry is skipped and reported; the rest still apply.
-
-### What installs on its own
-
-A missing app installs without a click only when all of these hold:
-
-- automatic installs are on (Settings → Apps, and `settings.auto_install` in the
-  manifest does not turn them off)
-- the entry has `auto_install` on (the default for apps; browsers default off)
-- the entry pins a `team_id`
-- no password is needed. A `.pkg`, such as NetBird's, always waits for **Install**
-
-Anything else is listed with the reason and an **Install** button. Installs run
-one at a time. A failure stays failed until you click Retry, relaunch Tideline,
-or change the manifest. Editing the entry is usually the fix, so a changed
-manifest retries everything.
-
-Every attempt is appended to
-`~/Library/Application Support/Tideline/install-log.jsonl`.
-
-### Trust model
-
-Whoever can edit the manifest decides what gets installed on your Macs, so treat
-the repository like a credential: enable 2FA and protect `main`. Within that,
-Tideline checks every download before it goes anywhere near `/Applications`:
-
-1. The bundle identifier must be one the entry names.
-2. `codesign --verify --deep --strict` must pass.
-3. The signing team must equal `team_id`, when one is pinned.
-4. Gatekeeper (`spctl --assess`) must accept it as notarized, unless the entry
-   says `allow_unnotarized: true`.
-5. A `url:` download must match `sha256:`, when one is pinned.
-
-For packages, `pkgutil --check-signature` and `spctl --assess --type install`
-cover the same checks. A download that fails any check is deleted; nothing is
-installed.
-
-The rest of the design follows the same principles:
-
-- Plain http is refused for both the manifest and downloads.
-- Commands run with argument arrays, never through a shell.
-- The password prompt comes from macOS itself.
-- A disk image with a licence agreement fails to mount rather than being
-  accepted on your behalf.
-- No `tideline://` link can trigger an install.
+<p align="center"><img src="docs/images/gestures.png" width="760" alt="The Trackpad Edges page with the gestures and their settings"></p>
 
 ---
 
-## Browsers
+## Install
 
-Everything installed that can open both web links and HTML files is listed, as
-are the entries in the manifest's `browsers:` section, whether installed or not.
-The menu shows the installed ones; a click switches the default and presses
-"Use …" in the system's confirmation dialog.
+Tideline is built from source on your Mac rather than downloaded. That takes a few minutes, needs no Apple developer account, and leaves nothing for Gatekeeper to quarantine.
 
-How a switch works: Tideline steps to the front (macOS only shows the
-confirmation for the app in front), asks through `NSWorkspace`'s
-default-application API, and presses the dialog's "Use …" button with
-Accessibility. The dialog names apps by their short bundle name ("Chrome", not
-"Google Chrome"); within the system's own dialog the verb alone is enough. If
-a question is already waiting, Tideline answers it rather than stacking
-another. If no button can be matched, the dialog's structure is written to
-`~/Library/Caches/com.gregg.tideline/browser-dialog.txt`.
+**You need:**
 
-To test the dialog handling without changing anything, turn on diagnostics and
-ask for a switch that Tideline then declines with "Keep …":
+- macOS 14 or later. The switches above Search or Ask need macOS 27, where ⌘Space opens Search or Ask; on earlier versions ⌥Space shows them on their own.
+- Apple's Command Line Tools or Xcode
+- Optional: the [GitHub CLI](https://cli.github.com) (`gh`), for GitHub Accounts and for reading the manifest from this private repository
+
+### 1. Get the build tools
 
 ```bash
-defaults write com.gregg.tideline debug.diagnostics -bool YES
-open tideline://diagnose/browser-dialog/com.apple.Safari
-defaults delete com.gregg.tideline debug.diagnostics
+xcode-select --install
 ```
 
-Leave diagnostics off otherwise; any web page can open a `tideline://` link.
+If Xcode is already installed, skip this. With Xcode, the app icon is built in every appearance (light, dark, clear and tinted); with only the Command Line Tools it uses a ready-made icon.
 
-### Adding a browser
+### 2. Get the code
 
-```yaml
-browsers:
-  - name: Brave
-    bundle_id: com.brave.Browser
-    icon: icons/brave.icns     # optional; relative to manifest.yaml, or an https URL
-    brew: brave-browser        # optional; lets Settings install it
+The repository is private, so clone it signed in as an account that can read it, with the GitHub CLI or git:
+
+```bash
+gh repo clone Riptide879/tideline
 ```
 
-Find a bundle identifier with `osascript -e 'id of app "Brave Browser"'`. Browsers
-are never installed on their own unless the entry says `auto_install: true`.
+```bash
+cd tideline
+```
 
-### Icons
+### 3. Set up signing, once per Mac
 
-Two ways, the same as the old `defaultbrowser/icons` folder:
+```bash
+make setup
+```
 
-- **For every Mac**: put the file in [`icons/`](icons), reference it with
-  `icon:`, and push.
-- **For this Mac**: drop an `.icns`, PNG, JPEG, or even an `.app` onto the
-  browser's icon in **Settings → Browsers**. That overrides the manifest's icon.
+macOS ties Accessibility and Screen Recording to an app's code signature. This makes a code-signing certificate that only exists on this Mac (`Tideline Local Signing`, in your login keychain) and has every build use it, so the permissions you grant survive rebuilds and updates. macOS asks for your password once, to trust the certificate for code signing. If it later asks whether `codesign` may use the key, choose **Always Allow**.
 
-Either way it becomes the menu icon and the launcher's icon. Changing an icon
-rebuilds that browser's launcher if one exists.
+If this Mac already has a signing identity from an earlier setup, `make setup` uses it and creates nothing.
 
-### Launchers and links
+### 4. Build and install
 
-**Build Launcher** writes `Set <Browser> Default.app` into `/Applications`
-(changeable). A launcher only opens a link:
+```bash
+make install
+```
+
+This builds `Tideline.app`, copies it to `/Applications` and opens it. Tideline lives in the menu bar (the sun on a wave), with no Dock icon. The first time, it opens the Tideline window on **General**.
+
+### 5. Grant permissions
+
+On **General**, click **Grant…** next to each permission. System Settings opens at the right list; turn **Tideline** on there.
+
+| Permission | What uses it | Without it |
+| --- | --- | --- |
+| **Accessibility** | Trackpad Edges (volume and brightness keys), Default Browser (pressing **Use …**), Quick Switcher (noticing ⌘Space) | The edges do nothing, the browser confirmation waits for you, and the switches only open with ⌥Space |
+| **Screen Recording** | Screen Capture | Captures cannot read the screen |
+| **Notifications** (asked the first time) | App Manager, when an app is installed or needs a click | No banners; the menu still shows what is missing |
+
+After granting Screen Recording, quit Tideline (**Quit Tideline** in its menu) and open it again from Applications. A new Screen Recording grant only takes effect on the next launch.
+
+<p align="center"><img src="docs/images/general.png" width="760" alt="The General page with Screen Recording and Accessibility both granted"></p>
+
+### 6. Optional
+
+- **Open at login:** turn on **Open Tideline at login** on General.
+- **GitHub accounts:** run `gh auth login` once for each account, then click **Let git Use gh** on the GitHub Accounts page.
+- **Your own manifest:** App Manager reads [`manifest.yaml`](manifest.yaml) from this repository, using your `gh` login. To use another file, or a token instead of `gh`, see [docs/manifest.md](docs/manifest.md).
+- **Shortcuts:** change the capture shortcut on Screen Capture and the switcher's on Routines & Switcher. If one is taken by another app, the menu says so.
+
+### 7. Check it works
+
+- [ ] **General** shows Accessibility and Screen Recording as **Granted**.
+- [ ] **⌘Space** opens Search or Ask with the switches above it (macOS 27). **⌥Space** shows them on their own.
+- [ ] **⌘⇧2** freezes the screen for a region capture; dragging a region opens the editor.
+- [ ] Holding **⌘** and sliding a finger up the right edge of the trackpad raises the volume.
+- [ ] Choosing a browser in the menu makes it the default, with no dialog left waiting.
+- [ ] **App Manager** says **Synced** with no error under the manifest address.
+
+<details>
+<summary><b>Coming from SuperApp, Glimpse or EdgeSlide?</b></summary>
+
+<br>
+
+On its first launch, Tideline takes over from the tools it replaced:
+
+- **SuperApp**: Tideline copies its settings, Application Support folder and saved GitHub token, rebuilds its "Set X Default" launchers, then quits SuperApp and moves it to the Trash. Permissions belong to each app, so grant them again for Tideline. If SuperApp opened at login, turn **Open Tideline at login** on.
+- **Glimpse and EdgeSlide**: Tideline copies their settings, including a custom capture shortcut, and offers to quit both. Left running, they would hold the capture shortcut and double every trackpad step. Remove them from **System Settings → General → Login Items**.
+- **The old browser applets**: **Build All Launchers** on Default Browser replaces them. It overwrites only launchers it made itself, or ones the old script made.
+
+</details>
+
+## Updating
+
+```bash
+git pull
+```
+
+```bash
+make install
+```
+
+The new build is signed with the same identity, so the permissions stay granted.
+
+## Troubleshooting
+
+**A permission shows as granted in System Settings, but Tideline says it is not.** The build was signed with a different identity, usually because it was built before `make setup`. Run `make setup` and `make install`. Then, in **System Settings → Privacy & Security**, select Tideline in the Accessibility and Screen Recording lists, remove it with **−**, and click **Grant…** in Tideline again. To clear both grants from Terminal instead:
+
+```bash
+tccutil reset Accessibility com.gregg.tideline
+```
+
+```bash
+tccutil reset ScreenCapture com.gregg.tideline
+```
+
+**Captures fail, or come out empty, right after granting Screen Recording.** Quit Tideline and open it again.
+
+**No switches above Search or Ask.** They need macOS 27, Accessibility, and **Show the switches above Search or Ask** on the Routines & Switcher page. **⌥Space** shows them on any macOS.
+
+**A shortcut does nothing.** Another app has it; the menu-bar menu shows "⚠︎ … is taken by another app". Pick another on the Screen Capture or Routines & Switcher page.
+
+**Switching browsers leaves the confirmation dialog open.** Tideline presses the dialog's button with Accessibility, and matches its English title ("Use …"). With Accessibility granted and macOS in another language, press it yourself.
+
+**Trackpad edges do nothing.** Check Accessibility, and that Trackpad Edges is on. Its status is written to `~/Library/Caches/com.gregg.tideline/gestures-status.json`.
+
+**App Manager shows a 404 for the manifest.** GitHub answers a private file fetched without a credential with 404. Sign in with `gh auth login` as an account that can read this repository, or add a token on the App Manager page.
+
+**Anything else.** Tideline logs what it does:
+
+```bash
+/usr/bin/log stream --level info --predicate 'subsystem == "com.gregg.tideline"'
+```
+
+## Links
+
+Everything Tideline does from its menu also has a `tideline://` link, for Shortcuts, Raycast, a Focus automation or `open` in Terminal:
 
 | Link | Does |
 | --- | --- |
-| `tideline://browser/<bundle id or manifest id>` | Makes that browser the default |
 | `tideline://routine/<id>` | Runs a routine, such as `start-work` |
+| `tideline://browser/<bundle id or manifest id>` | Makes that browser the default |
 | `tideline://switcher` | Shows or hides the switches on their own |
 | `tideline://capture` | Starts a region capture |
 | `tideline://sync` | Re-reads the manifest |
 | `tideline://manifest` | Opens the manifest editor |
-| `tideline://catalog/<terms>` | Opens Add Apps, optionally searching |
-| `tideline://settings/<general\|capture\|gestures\|browsers\|apps\|routines\|github>` | Opens Settings |
+| `tideline://catalog/<search>` | Opens Add Apps, optionally searching |
+| `tideline://settings/<page>` | Opens a page: `about`, `general`, `routines`, `browsers`, `github`, `apps`, `capture` or `gestures` |
 
-The same links work from Raycast, Shortcuts or `open tideline://browser/safari`.
+No link installs anything, and a routine only does what it lists.
 
----
+## Uninstall
 
-## Screen Capture
+Use **Uninstall…** at the bottom of **General** rather than dragging Tideline to the Trash. It lists what it will remove, then removes the launcher apps it built, its login item and saved token, its settings, caches and permissions, and Tideline itself. Apps Tideline installed, your default browser and the manifest on GitHub stay as they are.
 
-The capture shortcut (⌘. unless changed) freezes the screen; drag a region and
-the editor opens with Select, Draw, Line, Arrow, Rectangle, Ellipse,
-Highlight, Text, Counter, Emoji, Blur, Pixelate and Crop, then Copy or Save.
+## More
 
-The **Emoji** button (or ⌃⌘Space) opens the Mac's own emoji picker, with its
-search and categories. The pick lands in the middle of the capture, selected,
-so drag it into place or size it with the width slider. With the Emoji tool
-chosen, clicking the capture opens the picker right there and puts the pick
-where you clicked.
-
-## Quick Switcher
-
-Press **⌘Space** as usual: macOS's Search or Ask bar opens, and three columns of
-one-click switches appear just above it, for your routines, the default browser
-and the GitHub account, with what is active ticked. Search, ask and Siri work
-as they always do; the switches close with the bar. They never take the
-keyboard from it, and when there is little room above the bar they shrink and
-scroll rather than cover its results.
-
-Tideline sees the bar open through Siri's accessibility notifications (the bar
-belongs to Siri's process on macOS 27), so it needs the Accessibility permission
-and polls nothing. **⌥Space** (changeable) shows the switches on their own. Both
-are set in **Settings → Routines & Switcher**.
-
-## Routines
-
-A routine is a named set of changes made together, edited in **Settings →
-Routines**:
-
-- apps to **quit**, **open**, **open hidden** (launched without a window in the
-  way, or hidden if already running) and **hide**, run in that order
-- then, optionally, a **default browser**, a **GitHub account** to make active,
-  and an **Apple Shortcut** to run (to turn a Focus on, say)
-
-Routines live in the manifest, so both Macs share them and Save is a commit.
-Apps are named as Finder shows them; one missing on a Mac is skipped there and
-named in the report. Run one from the quick switcher, the menu, **Run Now** in
-Settings, or its link, which is how Shortcuts, a Focus automation, a desktop
-button or Raycast runs it: a Shortcut with one **Open URLs** action set to
-`tideline://routine/start-work`.
-
-```yaml
-routines:
-  - name: Start Work
-    open: [1Password, Claude]
-    open_hidden: [Mail, Notion, Notion Calendar, Slack, WhatsApp, Zoom, Google Chrome]
-    github: greggd-asec
-  - name: Stop Work
-    quit: [Mail, Notion, Notion Calendar, Slack, WhatsApp, Zoom, Google Chrome, 1Password, Claude]
-    github: Riptide879
-```
-
-Settings rewrites the whole `routines:` section when it saves, so comments
-inside that section are not kept; the rest of the file is left alone. Any web
-page can open a `tideline://` link, though browsers ask first; a routine only
-does what it lists.
-
-## GitHub accounts
-
-**Settings → GitHub** lists the accounts the GitHub CLI is signed in to
-(`gh auth login` adds one) and switches the active one, as do the menu and the
-quick switcher. Each account can carry a commit name and email (**Use GitHub
-No-Reply** fills in the private address); switching sets them as git's global
-`user.name` and `user.email`.
-
-Switching changes what `gh` uses. For `git clone`, `pull` and `push` in any
-terminal to follow, git has to ask `gh` for github.com logins, which **Let git
-Use gh** arranges (`gh auth setup-git`, two lines in `~/.gitconfig`). Until then
-git keeps whatever its own credential helper saved, usually one account in the
-Keychain. Tideline never changes that on its own.
-
----
-
-## Developer commands
-
-The app binary doubles as a command-line tool:
-
-```bash
-B=build/Tideline.app/Contents/MacOS/Tideline
-
-$B --plan [manifest.yaml]
-$B --fetch [url]
-$B --edit-check [url]
-$B --save-manifest edited.yaml [url] [--sha <blob sha>]
-$B --add-mas 1451685025 [more IDs or apps.apple.com links]
-$B --catalog <search terms>
-$B --add-homebrew
-$B --uninstall-plan
-$B --routines [manifest.yaml]
-$B --set-routines routines.yaml
-$B --run-routine "Start Work" [manifest.yaml]
-$B --install-to /tmp/test-apps thaw [manifest.yaml]
-$B --build-launcher /tmp/launchers com.brave.Browser Brave [icon.png]
-```
-
-- `--plan` changes nothing. It reports what a sync would do, resolves each
-  GitHub source to the exact file it would download, and flags any installed app
-  no longer signed by its pinned team. Run it after editing the manifest.
-- `--fetch` reads the configured manifest source (or `url`) the way a sync
-  does, credentials included, and reports the status, which credential was
-  used, and what parsed. It writes nothing.
-- `--edit-check` reports what the editor would see: where a save goes, the
-  file's current version, whether this Mac's credential may write, and whether
-  the file parses. `--save-manifest` saves a file there, as the editor does.
-- `--add-mas` adds App Store apps to the manifest in one change, skipping any
-  already listed. `--catalog` prints what Add Apps finds and the entry each
-  result would add.
-- `--install-to` runs the real download → unpack → verify pipeline, but places
-  the app in a scratch folder and leaves Launch Services alone. Homebrew sources
-  are skipped.
-- `--build-launcher` builds one launcher, optionally with an icon.
-- `--routines` lists each routine's steps and the app every name finds on this
-  Mac, changing nothing. `--set-routines` replaces the manifest's routines with
-  those in a file, as Save does. `--run-routine` runs one for real.
-
-`make test` runs the unit tests for the YAML reader, manifest validation,
-routines, release-asset selection and version comparison.
-
-Logs: `/usr/bin/log stream --level info --predicate 'subsystem == "com.gregg.tideline"'`
-(the full path matters in zsh, where `log` is a builtin). Trackpad diagnostics
-are written to `~/Library/Caches/com.gregg.tideline/gestures-status.json`.
-
-Pictures of the windows, for checking a layout: with
-`defaults write com.gregg.tideline debug.diagnostics -bool YES`, the links
-`tideline://diagnose/snapshot/switcher`, `…/snapshot/settings/<page>` and
-`…/snapshot/editor` open that window and save just it (no other app) to
-`~/Library/Caches/com.gregg.tideline/snapshot-*.png`. `tideline://diagnose/spotlight`
-presses ⌘Space, writes how the Search or Ask bar appeared (process, window,
-accessibility tree, notifications) to `spotlight-probe.txt`, and presses Esc.
-Turn diagnostics off again afterwards; any web page can open a `tideline://` link.
-
----
-
-## Layout
-
-```
-Package.swift                SwiftPM: CMultitouch, TidelineCore, Tideline, tests
-Makefile                     wraps the binary into Tideline.app and signs it
-manifest.yaml, icons/        the app list; bundled as the first-run fallback
-Sources/CMultitouch/         MTTouch struct layout (EdgeSlide's bridging header)
-Sources/TidelineCore/        no AppKit, unit tested:
-  YAML.swift                   the YAML subset reader
-  Manifest.swift               entries, sources, validation
-  GitHubRelease.swift          which release file to download
-  Routines.swift               routines: parsing, writing the section back
-  Inventory.swift, Versions.swift, ManifestLocation.swift
-Sources/Tideline/
-  App/                       entry point, delegate, menu, links, CLI commands
-  Settings/                  SwiftUI settings window, one tab per module
-  Support/                   paths, logging, processes, permissions, migration
-  Modules/Capture/           Glimpse, unchanged apart from naming
-  Modules/Gestures/          EdgeSlide, unchanged apart from naming
-  Modules/Browsers/          switching, icons, launchers
-  Modules/Apps/              manifest sync, locating, downloading, installing
-  Modules/Routines/          running routines, finding apps by name
-  Modules/Switcher/          the switches, and following macOS's Search or Ask bar
-  Modules/Git/               gh accounts, switching, commit identities
-Resources/Tideline.icon      the app icon (Icon Composer), compiled by actool
-tools/IconGen/               the icon generator shared with Glimpse and EdgeSlide
-```
-
-The capture and gesture code is Glimpse's and EdgeSlide's with the app shells
-removed. Their READMEs' notes on coordinate spaces, the single render path,
-multitouch device lifetimes and the keyboard-backlight caveat still apply.
-
-### The YAML reader
-
-`TidelineCore/YAML.swift` reads the subset hand-written config files use: block
-mappings and lists, quoted and plain scalars, `|`/`>` blocks, one-line
-`[...]`/`{...}`, and comments. It rejects anchors, aliases, tags and multiple
-documents with an error that names the line, rather than guessing. Writing it
-kept the build free of package dependencies, as Glimpse and EdgeSlide are.
-
----
-
-## Uninstalling
-
-Dragging Tideline to the Trash leaves things behind, so use **Settings → General
-→ Uninstall…**. It lists what it will remove on this Mac, then moves to the
-Trash or removes:
-
-- the "Set X Default" launcher apps it built
-- the login item and the GitHub token saved in Tideline
-- its settings, caches and Application Support folder
-- its Screen Recording and Accessibility permissions
-- Tideline itself
-
-and switches keyboard auto-brightness back on if Trackpad Edges turned it off.
-Apps Tideline installed, your default browser, the manifest on GitHub and
-Homebrew stay as they are. `--uninstall-plan` prints the list without removing
-anything.
-
-## Not yet
-
-- **Release downloads from private repositories.** The manifest can live in a
-  private repo, but `github:` sources must be public releases.
-- **Removing apps.** The manifest can only add. An `absent` state is the obvious
-  next step, but uninstalling unattended deserves care.
-- **Upgrades.** Apps with their own updater (most of these use Sparkle) keep
-  themselves current. `min_version` flags an older copy for a one-click update,
-  but Tideline does not chase every release.
-- **Command-line tools.** Only apps; Homebrew formulae would be a small addition.
-- **The EdgeSlide probe** (`edgeslide-probe`) was not carried over; the
-  diagnostics file covers most of what it showed.
-- The browser dialog clicker matches the English "Use …" button title.
+- [docs/manifest.md](docs/manifest.md): the manifest, App Manager's sources and checks, browsers and routines in YAML
+- [docs/development.md](docs/development.md): building, the command-line tool, diagnostics, and how these screenshots are made
+- [ROADMAP.md](ROADMAP.md): what comes next
