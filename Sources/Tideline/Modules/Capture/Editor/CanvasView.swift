@@ -5,6 +5,8 @@ protocol CanvasViewDelegate: AnyObject {
     func canvasViewDidChangeDocument(_ view: CanvasView)
     /// Fired after a click-placed tool is used, so the toolbar can drop back to Select.
     func canvasViewDidFinishPlacement(_ view: CanvasView)
+    /// Fired when the emoji picker hands over a new stamp.
+    func canvasViewDidChooseStamp(_ view: CanvasView)
 }
 
 /// The editing surface: shows the flattened image and turns mouse input into
@@ -18,10 +20,18 @@ final class CanvasView: NSView {
     let document: EditorDocument
     var tool: ToolKind = .select { didSet { updateCursor(); window?.invalidateCursorRects(for: self) } }
     var style = AnnotationStyle() {
-        didSet { applyStyleToSelection() }
+        didSet {
+            applyStyleToSelection()
+            if tool == .emoji { refreshCursor() }
+        }
     }
-    /// Where the next emoji from the Mac's emoji picker goes, in image space,
-    /// and the screen rectangle the picker points at.
+    /// The emoji the Emoji tool puts down with each click, once one has been
+    /// picked from the Mac's emoji picker.
+    private(set) var stamp: String? {
+        didSet { refreshCursor() }
+    }
+    /// Where the next emoji from the Mac's emoji picker also goes, in image
+    /// space, if anywhere, and the screen rectangle the picker points at.
     private var emojiTarget: CGPoint?
     private var emojiAnchor: CGRect = .zero
 
@@ -171,12 +181,32 @@ final class CanvasView: NSView {
         switch tool {
         case .select: return .arrow
         case .text: return .iBeam
+        case .emoji: return stampCursor ?? .crosshair
         default: return .crosshair
         }
     }
 
     private func updateCursor() {
         cursorForTool().set()
+    }
+
+    /// For a change that is not the tool's: the cursor changes now only if
+    /// the pointer is over the canvas.
+    private func refreshCursor() {
+        window?.invalidateCursorRects(for: self)
+        guard let window, window.isKeyWindow,
+              bounds.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil)) else { return }
+        updateCursor()
+    }
+
+    /// The stamp itself, at the size it lands (within reason), centred on
+    /// the pointer as it will be on the image.
+    private var stampCursor: NSCursor? {
+        guard let stamp else { return nil }
+        let scale = imageRect.width / document.pixelSize.width
+        let size = Annotation(kind: .emoji, text: stamp, style: style).emojiSize * scale
+        let image = AnnotationRenderer.emojiImage(stamp, size: min(max(size, 16), 96))
+        return NSCursor(image: image, hotSpot: CGPoint(x: image.size.width / 2, y: image.size.height / 2))
     }
 
     // MARK: - Mouse
@@ -212,7 +242,13 @@ final class CanvasView: NSView {
             delegate?.canvasViewDidFinishPlacement(self)
 
         case .emoji:
-            chooseEmoji(at: point)
+            if let stamp {
+                // Held, the stamp can be dragged into place before letting go.
+                movingAnnotation = placeEmoji(stamp, at: point)
+                moveStartPoint = point
+            } else {
+                chooseEmoji(at: point)
+            }
 
         default:
             dragOrigin = point
@@ -224,7 +260,7 @@ final class CanvasView: NSView {
     override func mouseDragged(with event: NSEvent) {
         let point = imagePoint(from: convert(event.locationInWindow, from: nil))
 
-        if tool == .select, let original = movingAnnotation, let start = moveStartPoint {
+        if tool == .select || tool == .emoji, let original = movingAnnotation, let start = moveStartPoint {
             let moved = original.movedBy(dx: point.x - start.x, dy: point.y - start.y)
             // One checkpoint for the whole drag, not one per frame.
             document.replace(moved, checkpointing: false)
@@ -259,6 +295,13 @@ final class CanvasView: NSView {
             return
         }
 
+        if tool == .emoji {
+            // Undoing a stamp takes it away, wherever it was dragged.
+            movingAnnotation = nil
+            moveStartPoint = nil
+            return
+        }
+
         defer {
             draft = nil
             dragOrigin = nil
@@ -276,31 +319,29 @@ final class CanvasView: NSView {
     }
 
     /// Opens the Mac's emoji picker (the one ⌃⌘Space or the Globe key
-    /// brings up, with search) pointing at `point`, or at `anchor` on screen;
-    /// what is picked lands at `point`, or the middle of the image.
+    /// brings up, with search) pointing at `anchor` on screen, or at `point`.
+    /// What is picked becomes the stamp, and also lands at `point` if given.
     func chooseEmoji(at point: CGPoint? = nil, anchor: CGRect? = nil) {
         commitTextEditing()
-        let size = document.pixelSize
-        let target = point ?? CGPoint(x: size.width / 2, y: size.height / 2)
-        emojiTarget = target
+        emojiTarget = point
         if let anchor {
             emojiAnchor = anchor
         } else {
-            let spot = viewRect(from: CGRect(origin: target, size: .zero)).insetBy(dx: -1, dy: -1)
-            emojiAnchor = window?.convertToScreen(convert(spot, to: nil)) ?? .zero
+            let size = document.pixelSize
+            let spot = viewRect(from: CGRect(origin: point ?? CGPoint(x: size.width / 2, y: size.height / 2), size: .zero))
+            emojiAnchor = window?.convertToScreen(convert(spot.insetBy(dx: -1, dy: -1), to: nil)) ?? .zero
         }
         window?.makeFirstResponder(self)
         NSApp.orderFrontCharacterPalette(nil)
     }
 
     /// Puts `emoji` centred on `point`, in image space.
-    func placeEmoji(_ emoji: String, at point: CGPoint) {
+    @discardableResult
+    func placeEmoji(_ emoji: String, at point: CGPoint) -> Annotation {
         var annotation = Annotation(kind: .emoji, text: emoji, style: style)
         annotation.rect = AnnotationRenderer.emojiRect(for: annotation, centeredAt: point)
         document.add(annotation)
-        // Selected, so it can be dragged into place or resized with the slider.
-        selectedAnnotationID = annotation.id
-        delegate?.canvasViewDidFinishPlacement(self)
+        return annotation
     }
 
     private func isDraftSubstantial(_ annotation: Annotation) -> Bool {
@@ -446,9 +487,10 @@ extension CanvasView: NSTextInputClient {
     func insertText(_ string: Any, replacementRange: NSRange) {
         let text = (string as? NSAttributedString)?.string ?? (string as? String) ?? ""
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        let size = document.pixelSize
-        placeEmoji(text, at: emojiTarget ?? CGPoint(x: size.width / 2, y: size.height / 2))
+        stamp = text
+        if let emojiTarget { placeEmoji(text, at: emojiTarget) }
         emojiTarget = nil
+        delegate?.canvasViewDidChooseStamp(self)
     }
 
     func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {}

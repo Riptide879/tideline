@@ -239,6 +239,16 @@ enum AnnotationRenderer {
         [.font: NSFont(name: "Apple Color Emoji", size: size) ?? NSFont.systemFont(ofSize: size)]
     }
 
+    /// `emoji` alone, as for a cursor or a button.
+    static func emojiImage(_ emoji: String, size: CGFloat) -> NSImage {
+        let attributes = emojiAttributes(size: size)
+        let extent = (emoji as NSString).size(withAttributes: attributes)
+        return NSImage(size: CGSize(width: ceil(extent.width), height: ceil(extent.height)), flipped: false) { _ in
+            (emoji as NSString).draw(at: .zero, withAttributes: attributes)
+            return true
+        }
+    }
+
     /// The box an emoji occupies when centred on `center`, in image space.
     static func emojiRect(for annotation: Annotation, centeredAt center: CGPoint) -> CGRect {
         let size = (annotation.text as NSString).size(withAttributes: emojiAttributes(size: annotation.emojiSize))
