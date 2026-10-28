@@ -253,6 +253,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// `diagnose/snapshot/switcher[/<search>]`, `diagnose/snapshot/settings/<tab>`
     /// and `diagnose/snapshot/editor` (a sample capture with emoji placed) open
     /// that window and save a picture of it (see `Snapshot`).
+    /// `diagnose/spotlight[/hover|/type]` opens Search or Ask and records how
+    /// its windows behave (see `SpotlightProbe`).
     /// Off unless `defaults write com.gregg.tideline debug.diagnostics -bool YES`,
     /// since any web page can open a tideline:// link.
     private func diagnose(_ url: URL) {
@@ -262,7 +264,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         let parts = url.pathComponents.filter { $0 != "/" }
         if parts.first == "snapshot", parts.count >= 2 { return snapshot(Array(parts.dropFirst())) }
-        if parts.first == "spotlight" { return SpotlightProbe.run() }
+        if parts.first == "spotlight" { return SpotlightProbe.run(steps: parts.dropFirst().first) }
         guard parts.first == "browser-dialog", parts.count >= 2 else { return }
         let bundleID = parts[1]
         Task.detached {
