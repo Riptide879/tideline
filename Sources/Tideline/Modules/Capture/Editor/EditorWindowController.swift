@@ -166,10 +166,8 @@ final class EditorWindowController: NSWindowController {
         button.toolTip = tool.title
         button.tag = ToolKind.allCases.firstIndex(of: tool) ?? 0
         button.widthAnchor.constraint(equalToConstant: 28).isActive = true
-        if tool == .emoji {
-            button.toolTip = "Emoji (⌃⌘Space): pick one, then drag it into place; or click the image where it goes"
-        }
         toolButtons[tool] = button
+        if tool == .emoji { updateEmojiButton() }
         return button
     }
 
@@ -225,16 +223,31 @@ final class EditorWindowController: NSWindowController {
 
     @objc private func toolButtonTapped(_ sender: NSButton) {
         let tool = ToolKind.allCases[sender.tag]
-        // Emoji is a one-off pick, not a tool to come back to next capture.
+        // Coming back to Emoji with a stamp picked, it is ready to use;
+        // otherwise, and once it is in use, the button opens the picker.
+        let picking = tool == .emoji && (canvas.tool == .emoji || canvas.stamp == nil)
+        // Emoji is not a tool to come back to next capture: its stamp is not kept.
         selectTool(tool, remember: tool != .emoji)
-        if tool == .emoji { openEmojiPicker(under: sender) }
+        if picking { openEmojiPicker(under: sender) }
     }
 
-    /// The Mac's own emoji picker, pointing at the button; the pick lands in
-    /// the middle of the image, selected, ready to drag.
+    /// The Mac's own emoji picker, pointing at the button; the pick becomes
+    /// the stamp, put down wherever the image is clicked.
     private func openEmojiPicker(under button: NSButton) {
         guard let window else { return }
         canvas.chooseEmoji(anchor: window.convertToScreen(button.convert(button.bounds, to: nil)))
+    }
+
+    /// Shows the stamp, once one is picked, in place of the smiley.
+    private func updateEmojiButton() {
+        guard let button = toolButtons[.emoji] else { return }
+        if let stamp = canvas.stamp {
+            button.image = AnnotationRenderer.emojiImage(stamp, size: 14)
+            button.toolTip = "Emoji (⌃⌘Space): click the image to stamp \(stamp), and hold to drag it into place; click here again for another"
+        } else {
+            button.image = NSImage(systemSymbolName: ToolKind.emoji.symbolName, accessibilityDescription: ToolKind.emoji.title)
+            button.toolTip = "Emoji (⌃⌘Space): pick one, then click the image to stamp it, as many times as you like"
+        }
     }
 
     /// - Parameter remember: false when the editor is restoring state or
@@ -346,8 +359,9 @@ final class EditorWindowController: NSWindowController {
 
         // ⌃⌘Space, the Mac's emoji shortcut, which an app with no Edit menu
         // does not get on its own.
-        if event.keyCode == 49, flags.contains(.control) {
-            canvas.chooseEmoji()
+        if event.keyCode == 49, flags.contains(.control), let button = toolButtons[.emoji] {
+            selectTool(.emoji, remember: false)
+            openEmojiPicker(under: button)
             return true
         }
 
@@ -368,13 +382,33 @@ final class EditorWindowController: NSWindowController {
     }
 
     /// Diagnostics: hands three emoji to the canvas the way the Mac's emoji
-    /// picker does, at three points, then opens the picker.
+    /// picker does, at three points, clicks the last onto the image twice
+    /// more (the second held and dragged), then opens the picker.
     func demonstrateEmoji() {
         let size = editorDocument.pixelSize
         for (index, emoji) in ["👍", "🐛", "🚀"].enumerated() {
             canvas.chooseEmoji(at: CGPoint(x: size.width * CGFloat(index + 1) / 4, y: size.height * 0.6))
             canvas.insertText(emoji, replacementRange: NSRange(location: NSNotFound, length: 0))
         }
+        window?.layoutIfNeeded()
+        let image = canvas.imageRect
+        func send(_ type: NSEvent.EventType, x: CGFloat, y: CGFloat) {
+            let point = CGPoint(x: image.minX + image.width * x, y: image.minY + image.height * y)
+            guard let window, let event = NSEvent.mouseEvent(
+                with: type, location: canvas.convert(point, to: nil), modifierFlags: [], timestamp: 0,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+            ) else { return }
+            switch type {
+            case .leftMouseDown: canvas.mouseDown(with: event)
+            case .leftMouseDragged: canvas.mouseDragged(with: event)
+            default: canvas.mouseUp(with: event)
+            }
+        }
+        send(.leftMouseDown, x: 0.6, y: 0.85)
+        send(.leftMouseUp, x: 0.6, y: 0.85)
+        send(.leftMouseDown, x: 0.75, y: 0.75)
+        send(.leftMouseDragged, x: 0.85, y: 0.85)
+        send(.leftMouseUp, x: 0.85, y: 0.85)
         if let button = toolButtons[.emoji] {
             selectTool(.emoji, remember: false)
             openEmojiPicker(under: button)
@@ -396,6 +430,11 @@ extension EditorWindowController: CanvasViewDelegate {
 
     func canvasViewDidFinishPlacement(_ view: CanvasView) {
         selectTool(.select, remember: false)
+    }
+
+    func canvasViewDidChooseStamp(_ view: CanvasView) {
+        updateEmojiButton()
+        if canvas.tool != .emoji { selectTool(.emoji, remember: false) }
     }
 }
 
