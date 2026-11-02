@@ -15,7 +15,7 @@
 | `make install` | Builds `build/Tideline.app`, copies it to `/Applications` and opens it |
 | `make app` | Builds only |
 | `make run` | Builds and opens the copy in `build/` |
-| `make test` | Unit tests for the YAML reader, manifest validation and editing, routines, the app catalog and the switch strip's layout |
+| `make test` | Unit tests for the YAML reader, manifest validation and editing, routines, the app catalog, the switch strip's layout and swapping Claude accounts |
 | `make icon` | Refreshes `Resources/AppIcon.icns` from the Icon Composer document |
 | `make clean` | Removes the build folders |
 
@@ -108,6 +108,8 @@ Then copy them from `~/Library/Caches/com.gregg.tideline/` into [`docs/images`](
 
 **Following Search or Ask.** On macOS 27 the bar belongs to Siri's process (`com.apple.campo`). Its accessibility notifications say when the search field takes the keyboard (the earliest sign of opening) and when the window moves, resizes and goes away. The window fills the screen while the bar animates in, shrinks to the bar once it has arrived, and fills the screen again both when it closes and when it makes room for its categories or results. Closing fades the window out at once and the others leave it opaque, so while it fills the screen after arriving, its opacity is read every 50 ms. See [`SearchBarWatcher.swift`](../Sources/Tideline/Modules/Switcher/SearchBarWatcher.swift).
 
+**Claude accounts.** The Claude app has no account switcher, and signed builds ignore `CLAUDE_USER_DATA_DIR`, so the account lives in its data folder, `~/Library/Application Support/Claude`. A switch asks the app to quit (never forcing it) and waits for it and its Claude Code sessions. It then moves that folder's account files into `~/Library/Application Support/Tideline/Claude Accounts/<account>/App` and the other account's back, and opens the app. Moves within one volume are renames, so this takes no time whatever the size. The VM images, Claude Code's program files and shader caches stay put for both; everything else, including anything a later version adds, belongs to the account (see [`ClaudeAccounts.swift`](../Sources/TidelineCore/ClaudeAccounts.swift), which puts back anything already moved if a move fails). Claude Code's login is the Keychain item `Claude Code-credentials`, whose access list trusts only `/usr/bin/security`, so Tideline reads and writes it through that tool (written with `security -i`, so the login goes over a pipe rather than in arguments), and keeps the other account's in its own Keychain item. Who Claude Code is signed in as is `oauthAccount` in `~/.claude.json`, swapped the same way; a copy of the file from before the last switch is kept beside the accounts.
+
 **Switching the default browser.** Tideline steps to the front (macOS only shows the confirmation for the app in front), asks through `NSWorkspace`'s default-application API, and presses the dialog's **Use …** button with Accessibility. The dialog names apps by their short bundle name ("Chrome", not "Google Chrome"). If a question is already waiting, Tideline answers it rather than stacking another. If no button can be matched, the dialog's structure is written to `~/Library/Caches/com.gregg.tideline/browser-dialog.txt`.
 
 **GitHub accounts.** Switching runs `gh auth switch` and sets git's global `user.name` and `user.email` to the account's. For `git` in any terminal to follow, git has to ask `gh` for github.com logins, which **Let git Use gh** arranges (`gh auth setup-git`, two lines in `~/.gitconfig`). Until then git keeps whatever its own credential helper saved. Tideline never changes that on its own.
@@ -132,6 +134,7 @@ Sources/TidelineCore/        no AppKit, unit tested:
   Routines.swift               routines: parsing, writing the section back
   Catalog.swift                Add Apps' App Store and Homebrew search
   SwitchStripLayout.swift      how many switch rows fit above the bar
+  ClaudeAccounts.swift         moving the Claude app's account files, Claude Code's account
   Inventory.swift, Versions.swift, ManifestLocation.swift
 Sources/Tideline/
   App/                       entry point, delegate, menu, links, CLI commands
@@ -144,5 +147,6 @@ Sources/Tideline/
   Modules/Routines/          running routines, finding apps by name
   Modules/Switcher/          the switches, and following macOS's Search or Ask bar
   Modules/Git/               gh accounts, switching, commit identities
+  Modules/Claude/            Claude accounts: quitting, swapping and reopening the app, Claude Code's login
 Resources/Tideline.icon      the app icon (Icon Composer), compiled by actool
 ```

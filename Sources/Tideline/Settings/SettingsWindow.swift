@@ -6,7 +6,7 @@ import SwiftUI
 /// straight to one.
 final class SettingsRouter: ObservableObject {
     enum Tab: String, CaseIterable, Identifiable {
-        case about, general, routines, browsers, github, apps, capture, gestures
+        case about, general, routines, browsers, github, claude, apps, capture, gestures
 
         var id: String { rawValue }
 
@@ -17,6 +17,7 @@ final class SettingsRouter: ObservableObject {
             case .routines: return "Routines & Switcher"
             case .browsers: return "Default Browser"
             case .github: return "GitHub Accounts"
+            case .claude: return "Claude Accounts"
             case .apps: return "App Manager"
             case .capture: return "Screen Capture"
             case .gestures: return "Trackpad Edges"
@@ -30,6 +31,7 @@ final class SettingsRouter: ObservableObject {
             case .routines: return "Start Work, Stop Work and the rest, and the switches above Search or Ask."
             case .browsers: return Module.browsers.summary
             case .github: return "Switch gh and git between your GitHub accounts."
+            case .claude: return Module.claude.summary
             case .apps: return Module.apps.summary
             case .capture: return Module.capture.summary
             case .gestures: return Module.gestures.summary
@@ -43,6 +45,7 @@ final class SettingsRouter: ObservableObject {
             case .routines: return "play.fill"
             case .browsers: return "globe"
             case .github: return "person.2.fill"
+            case .claude: return "sparkle"
             case .apps: return "square.and.arrow.down.fill"
             case .capture: return "camera.viewfinder"
             case .gestures: return "hand.draw.fill"
@@ -56,6 +59,7 @@ final class SettingsRouter: ObservableObject {
             case .routines: return .orange
             case .browsers: return .blue
             case .github: return Color(white: 0.2)
+            case .claude: return Color(red: 0.85, green: 0.47, blue: 0.34)
             case .apps: return .green
             case .capture: return .purple
             case .gestures: return .teal
@@ -69,6 +73,7 @@ final class SettingsRouter: ObservableObject {
             case .apps: return .apps
             case .capture: return .capture
             case .gestures: return .gestures
+            case .claude: return .claude
             default: return nil
             }
         }
@@ -88,6 +93,7 @@ final class SettingsWindowController: NSWindowController {
             .environmentObject(delegate.settings)
             .environmentObject(delegate.routines)
             .environmentObject(delegate.git)
+            .environmentObject(delegate.claude)
         let host = NSHostingController(rootView: root)
         // The window keeps the size you give it; pages do not resize it.
         host.sizingOptions = []
@@ -114,7 +120,7 @@ struct SettingsView: View {
 
     private let groups: [(title: String?, tabs: [SettingsRouter.Tab])] = [
         (nil, [.about, .general]),
-        ("Switching", [.routines, .browsers, .github]),
+        ("Switching", [.routines, .browsers, .github, .claude]),
         ("Tools", [.apps, .capture, .gestures]),
     ]
 
@@ -189,6 +195,7 @@ struct SettingsView: View {
         case .routines: RoutinesTab(delegate: delegate)
         case .browsers: BrowsersTab()
         case .github: GitHubTab()
+        case .claude: ClaudeTab()
         case .apps: AppsTab()
         case .capture: CaptureTab(delegate: delegate)
         case .gestures: GesturesTab(delegate: delegate)

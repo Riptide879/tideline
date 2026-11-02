@@ -53,17 +53,23 @@ final class QuickSwitcherModel: ObservableObject {
     let routines: RoutinesModule
     let browsers: BrowsersModule
     let git: GitAccountsModule
+    let claude: ClaudeAccountsModule
     /// Closes the switches, after an action that is finished with them.
     var close: () -> Void = {}
 
-    init(routines: RoutinesModule, browsers: BrowsersModule, git: GitAccountsModule) {
+    init(routines: RoutinesModule, browsers: BrowsersModule, git: GitAccountsModule, claude: ClaudeAccountsModule) {
         self.routines = routines
         self.browsers = browsers
         self.git = git
+        self.claude = claude
     }
 
+    /// The Claude column, when Claude Accounts is on.
+    var showsClaude: Bool { AppSettings.shared.isEnabled(.claude) }
+
     var rowCount: Int {
-        max(routines.routines.count, browsers.menuBrowsers.count, git.accounts.count)
+        max(routines.routines.count, browsers.menuBrowsers.count, git.accounts.count,
+            showsClaude ? ClaudeAccountsModule.Profile.allCases.count : 0)
     }
 
     /// Brings the lists up to date while nothing is on screen, so showing
@@ -89,6 +95,13 @@ final class QuickSwitcherModel: ObservableObject {
             await git.switchTo(account.login)
             status = git.message
         }
+    }
+
+    /// Claude quits and opens again, which leaves nothing for the switches to show.
+    func use(_ profile: ClaudeAccountsModule.Profile) {
+        guard claude.active != profile else { return }
+        close()
+        Task { await claude.switchWithCheck(to: profile) }
     }
 }
 
@@ -134,11 +147,13 @@ final class QuickSwitcherController: NSObject, NSWindowDelegate {
         watcher.onMove = { [weak self] frame in self?.follow(frame) }
         watcher.onHide = { [weak self] in self?.searchBarClosed() }
         // A list or the status line changing while it is up resizes it smoothly.
-        Publishers.Merge4(
+        Publishers.Merge6(
             model.routines.objectWillChange.map { _ in () },
             model.browsers.$browsers.map { _ in () },
             model.git.$accounts.map { _ in () },
-            model.$status.map { _ in () }
+            model.$status.map { _ in () },
+            model.claude.objectWillChange.map { _ in () },
+            AppSettings.shared.objectWillChange.map { _ in () }
         )
         .receive(on: RunLoop.main)
         .sink { [weak self] in self?.relayout(animated: true) }
@@ -357,7 +372,8 @@ final class QuickSwitcherController: NSObject, NSWindowDelegate {
         panel.delegate = self
 
         let host = FirstClickHostingView(rootView: SwitchStrip(
-            model: model, routines: model.routines, browsers: model.browsers, git: model.git
+            model: model, routines: model.routines, browsers: model.browsers, git: model.git,
+            claude: model.claude, settings: AppSettings.shared
         ))
         panel.contentView = Self.glass(around: host, cornerRadius: 26)
         self.panel = panel
@@ -405,13 +421,16 @@ final class QuickSwitcherController: NSObject, NSWindowDelegate {
 
 // MARK: - View
 
-/// Routines, default browser and GitHub account, a column each. Fills the
-/// window, which has already been sized to fit.
+/// Routines, default browser, GitHub account and, when that is on, Claude
+/// account, a column each. Fills the window, which has already been sized
+/// to fit.
 struct SwitchStrip: View {
     @ObservedObject var model: QuickSwitcherModel
     @ObservedObject var routines: RoutinesModule
     @ObservedObject var browsers: BrowsersModule
     @ObservedObject var git: GitAccountsModule
+    @ObservedObject var claude: ClaudeAccountsModule
+    @ObservedObject var settings: AppSettings
 
     private typealias Layout = SwitchStripLayout
 
@@ -419,14 +438,19 @@ struct SwitchStrip: View {
         Layout.rowHeight(rows: model.rowCount, room: model.room, status: model.status != nil)
     }
 
+    /// Four columns share the bar's width, so their rows are smaller.
+    private var compact: Bool { settings.isEnabled(.claude) }
+    private var logo: CGFloat { compact ? 22 : 26 }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: 0) {
                 column("Routines") {
                     if routines.routines.isEmpty { placeholder("Add some in Tideline") }
                     ForEach(routines.routines) { routine in
-                        SwitchRow(title: routine.name, height: rowHeight, active: false, busy: routines.running == routine.id) {
-                            IconTile(symbol: Self.symbol(for: routine), tint: .orange, size: 24)
+                        SwitchRow(title: routine.name, height: rowHeight, active: false, busy: routines.running == routine.id,
+                                  compact: compact) {
+                            IconTile(symbol: Self.symbol(for: routine), tint: .orange, size: logo - 2)
                         } action: { model.run(routine) }
                     }
                 }
@@ -435,8 +459,8 @@ struct SwitchStrip: View {
                     if browsers.menuBrowsers.isEmpty { placeholder("No browsers found") }
                     ForEach(browsers.menuBrowsers) { browser in
                         SwitchRow(title: browser.name, height: rowHeight, active: browsers.isDefault(browser),
-                                  busy: browsers.switchingTo == browser.id) {
-                            Image(nsImage: browsers.icon(for: browser, size: 48)).resizable().frame(width: 26, height: 26)
+                                  busy: browsers.switchingTo == browser.id, compact: compact) {
+                            Image(nsImage: browsers.icon(for: browser, size: 48)).resizable().frame(width: logo, height: logo)
                         } action: { model.makeDefault(browser) }
                     }
                 }
@@ -445,13 +469,27 @@ struct SwitchStrip: View {
                     if !git.available { placeholder("Install the GitHub CLI") }
                     ForEach(git.accounts) { account in
                         SwitchRow(title: account.login, height: rowHeight, active: account.active,
-                                  busy: git.switching == account.login) {
+                                  busy: git.switching == account.login, compact: compact) {
                             if let avatar = git.avatars[account.login] {
-                                Image(nsImage: avatar).resizable().frame(width: 24, height: 24).clipShape(Circle())
+                                Image(nsImage: avatar).resizable().frame(width: logo - 2, height: logo - 2).clipShape(Circle())
                             } else {
-                                Image(systemName: "person.crop.circle.fill").font(.system(size: 22)).foregroundStyle(.secondary)
+                                Image(systemName: "person.crop.circle.fill").font(.system(size: logo - 4)).foregroundStyle(.secondary)
                             }
                         } action: { model.use(account) }
+                    }
+                }
+                if settings.isEnabled(.claude) {
+                    Divider().padding(.vertical, 4)
+                    column("Claude") {
+                        if claude.active == nil { placeholder("Set up in Tideline") }
+                        else {
+                            ForEach(ClaudeAccountsModule.Profile.allCases) { profile in
+                                SwitchRow(title: profile.title, height: rowHeight, active: claude.active == profile,
+                                          busy: claude.switching == profile, compact: compact) {
+                                    IconTile(symbol: profile.symbol, tint: SettingsRouter.Tab.claude.tint, size: logo - 2)
+                                } action: { model.use(profile) }
+                            }
+                        }
                     }
                 }
             }
@@ -498,41 +536,45 @@ struct SwitchStrip: View {
     }
 }
 
-/// One switch in a column: a logo, a name, and a tick when it is the active one.
+/// One switch in a column: a logo, a name, and a tick when it is the active
+/// one. Compact rows, four columns to the bar, are smaller and show the
+/// active one by its tint and bold name alone, which leaves the name room.
 private struct SwitchRow<Logo: View>: View {
     let title: String
     let height: CGFloat
     let active: Bool
     var busy = false
+    var compact = false
     @ViewBuilder let logo: () -> Logo
     let action: () -> Void
     @State private var hovering = false
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 9) {
+            HStack(spacing: compact ? 5 : 9) {
                 ZStack {
                     logo().opacity(busy ? 0.3 : 1)
                     if busy { ProgressView().controlSize(.small) }
                 }
-                .frame(width: 26, height: 26)
+                .frame(width: compact ? 22 : 26, height: compact ? 22 : 26)
                 Text(title)
-                    .font(.system(size: 15))
+                    .font(.system(size: compact ? 13 : 15, weight: compact && active ? .semibold : .regular))
                     .lineLimit(1)
                     .truncationMode(.tail)
-                Spacer(minLength: 2)
-                if active {
+                Spacer(minLength: compact ? 0 : 2)
+                if active && !compact {
                     Image(systemName: "checkmark.circle.fill")
                         .font(.system(size: 15))
                         .foregroundStyle(Color.accentColor)
                 }
             }
-            .padding(.horizontal, 6)
+            .padding(.horizontal, compact ? 3 : 6)
             .frame(height: height - 2)
             .background(background, in: RoundedRectangle(cornerRadius: 10))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(active ? .isSelected : [])
         .onHover { hovering = $0 }
         .padding(.bottom, 2)
     }
