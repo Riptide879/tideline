@@ -9,11 +9,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let browsers = BrowsersModule()
     let apps = AppsModule()
     let git = GitAccountsModule()
+    let claude = ClaudeAccountsModule()
     lazy var routines = RoutinesModule(apps: apps, browsers: browsers, git: git)
     let settings = AppSettings.shared
     let router = SettingsRouter()
     private(set) lazy var switcher = QuickSwitcherController(
-        model: QuickSwitcherModel(routines: routines, browsers: browsers, git: git)
+        model: QuickSwitcherModel(routines: routines, browsers: browsers, git: git, claude: claude)
     )
     /// Its own id, so it and the capture hotkey can both be registered.
     private let switcherHotKey = HotKeyManager(id: 2)
@@ -125,6 +126,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             apps.stop()
         }
         if settings.isEnabled(.browsers) { browsers.refresh() }
+        if settings.isEnabled(.claude) { claude.refresh() }
         statusMenu?.updateBadge()
     }
 

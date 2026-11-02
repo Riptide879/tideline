@@ -32,6 +32,9 @@ enum Uninstaller {
         }
         if SMAppService.mainApp.status == .enabled { items.append("Opening Tideline at login") }
         if GitHubAuth.savedToken() != nil { items.append("The GitHub token saved in Tideline (Keychain)") }
+        if let kept = ClaudeAccountsModule.keptAccount() {
+            items.append("Your \(kept.title) Claude account's app files and Claude Code login, kept while not in use. Switch to it first to keep using it on this Mac")
+        }
         if GestureSettings.shared.keyboardAutoBrightnessDisabled {
             items.append("Keyboard auto-brightness, which Trackpad Edges switched off, is switched back on")
         }
@@ -63,6 +66,7 @@ enum Uninstaller {
             do { try fm.trashItem(at: launcher, resultingItemURL: nil) } catch { problems.append("\(launcher.lastPathComponent): \(error.localizedDescription)") }
         }
         GitHubAuth.deleteToken()
+        ClaudeAccountsModule.forgetStoredLogins()
         for folder in [Paths.support, caches] where fm.fileExists(atPath: folder.path) {
             do { try fm.trashItem(at: folder, resultingItemURL: nil) } catch { problems.append("\(folder.path): \(error.localizedDescription)") }
         }

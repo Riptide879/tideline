@@ -19,6 +19,9 @@ enum Paths {
     static var manifestIcons: URL { support.appendingPathComponent("Icons/Manifest", isDirectory: true) }
     /// GitHub account pictures, keyed by login.
     static var avatars: URL { support.appendingPathComponent("Icons/GitHub", isDirectory: true) }
+    /// The Claude account not in use: its app files and who Claude Code was
+    /// signed in as (its login itself is in the Keychain).
+    static var claudeAccounts: URL { support.appendingPathComponent("Claude Accounts", isDirectory: true) }
 
     /// A fresh scratch folder, removed by the caller.
     static func makeScratchDirectory(_ label: String) throws -> URL {

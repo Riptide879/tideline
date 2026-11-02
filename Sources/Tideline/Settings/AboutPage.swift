@@ -32,6 +32,8 @@ struct AboutPage: View {
                 text: "Switch the default browser from the menu, the switcher or a launcher app, with your own icons, and the macOS confirmation pressed for you."),
         Feature(tab: .github, title: "GitHub Accounts",
                 text: "Move gh and git between your accounts in one click, each committing under its own name and email."),
+        Feature(tab: .claude, title: "Claude Accounts",
+                text: "Move the Claude app and Claude Code between your personal and work accounts in one click, from a fourth column of switches."),
         Feature(tab: .apps, title: "App Manager",
                 text: "Keeps the apps in your manifest on GitHub installed on every Mac: from GitHub releases, Homebrew or the App Store, each one verified before it is installed."),
         Feature(tab: .capture, title: "Screen Capture",

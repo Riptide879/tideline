@@ -2,10 +2,10 @@ import AppKit
 import ServiceManagement
 import TidelineCore
 
-/// The four parts of Tideline. Each can be switched off, and a switched-off
-/// module registers nothing: no hotkey, no trackpad reader, no sync timer.
+/// The parts of Tideline that can be switched off. A switched-off module
+/// registers nothing: no hotkey, no trackpad reader, no sync timer.
 enum Module: String, CaseIterable, Identifiable {
-    case capture, gestures, browsers, apps
+    case capture, gestures, browsers, apps, claude
 
     var id: String { rawValue }
 
@@ -15,6 +15,7 @@ enum Module: String, CaseIterable, Identifiable {
         case .gestures: return "Trackpad Edges"
         case .browsers: return "Default Browser"
         case .apps: return "App Manager"
+        case .claude: return "Claude Accounts"
         }
     }
 
@@ -24,6 +25,7 @@ enum Module: String, CaseIterable, Identifiable {
         case .gestures: return "Slide along a trackpad edge for volume and brightness."
         case .browsers: return "Switch the default browser from the menu bar, with launcher apps."
         case .apps: return "Keeps the apps in your GitHub manifest installed."
+        case .claude: return "Switch the Claude app and Claude Code between your personal and work accounts."
         }
     }
 
@@ -33,6 +35,7 @@ enum Module: String, CaseIterable, Identifiable {
         case .gestures: return "slider.vertical.3"
         case .browsers: return "globe"
         case .apps: return "square.and.arrow.down.on.square"
+        case .claude: return "sparkle"
         }
     }
 }

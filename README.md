@@ -32,11 +32,12 @@
 | **Routines** | Start Work, Stop Work and the like: open, hide and quit sets of apps, then switch browser, GitHub account and Focus, all in one go. |
 | **Default Browser** | Switch from the menu bar, the switcher or a launcher app, with the macOS confirmation answered for you. |
 | **GitHub Accounts** | Move `gh` and `git` between accounts in one click, each committing under its own name and email. |
+| **Claude Accounts** | Move the Claude app and Claude Code between your personal and work accounts in one click, from a fourth column of switches. |
 | **App Manager** | Keeps the apps listed in a file on GitHub installed on every Mac, from GitHub releases, Homebrew or the App Store, checking every download before it is installed. |
 | **Screen Capture** | A shortcut, a dragged region, then arrows, boxes, text, numbered steps, emoji stamps, blur and crop before you copy or save. |
 | **Trackpad Edges** | Hold a modifier and slide along the trackpad's edge for volume, display brightness and keyboard backlight. |
 
-Each part has its own page in the Tideline window (**Open Tideline…** in the menu-bar menu). Screen Capture, Trackpad Edges, Default Browser and App Manager can each be switched off, and one that is off registers nothing: no shortcut, no trackpad reader, no timer.
+Each part has its own page in the Tideline window (**Open Tideline…** in the menu-bar menu). Screen Capture, Trackpad Edges, Default Browser, App Manager and Claude Accounts can each be switched off on **General**, and one that is off registers nothing: no shortcut, no trackpad reader, no timer. Claude Accounts starts off.
 
 ## A closer look
 
@@ -59,6 +60,16 @@ Every installed browser is listed, with the ones you want in the menu. A click m
 Every account the GitHub CLI is signed in to, with the active one marked. Switching changes what `gh` uses and sets git's commit name and email. **Let git Use gh** makes `git clone`, `pull` and `push` in any terminal and in VS Code follow the active account too.
 
 <p align="center"><img src="docs/images/github.png" width="760" alt="The GitHub Accounts page with two accounts, one active"></p>
+
+### Claude accounts
+
+Turn on **Claude Accounts** on General and the switches get a fourth column, Claude, with your Personal and Work accounts. One click moves both the Claude app and Claude Code in Terminal to the other account.
+
+<p align="center"><img src="docs/images/switcher-claude.png" width="560" alt="The switches with a fourth column, Claude, offering Personal and Work"></p>
+
+The Claude app has no account switcher of its own, so Tideline quits it, swaps in the other account's sign-in, chats, Code sessions and settings, and opens it again; Code sessions running in the app stop. The VM images and Claude Code's program files are shared, so nothing is downloaded twice. Claude Code's login and account are swapped at once; sessions already open in a terminal keep the old one until restarted, and Tideline warns you about them first.
+
+The first time, say which account Claude is signed in to now. The other starts signed out: switch to it once, then sign in to it in the Claude app, and with `/login` in Claude Code.
 
 ### App Manager
 
@@ -148,6 +159,7 @@ After granting Screen Recording, quit Tideline (**Quit Tideline** in its menu) a
 
 - **Open at login:** turn on **Open Tideline at login** on General.
 - **GitHub accounts:** run `gh auth login` once for each account, then click **Let git Use gh** on the GitHub Accounts page.
+- **Claude accounts:** turn on **Claude Accounts** on General, say which account Claude is signed in to now, then switch once to sign in to the other.
 - **Your own manifest:** App Manager reads [`manifest.yaml`](manifest.yaml) from this repository, using your `gh` login. To use another file, or a token instead of `gh`, see [docs/manifest.md](docs/manifest.md).
 - **Shortcuts:** change the capture shortcut on Screen Capture and the switcher's on Routines & Switcher. If one is taken by another app, the menu says so.
 
@@ -209,6 +221,8 @@ tccutil reset ScreenCapture com.tideline.app
 
 **App Manager shows a 404 for the manifest.** GitHub answers a private file fetched without a credential with 404. Sign in with `gh auth login` as an account that can read this repository, or add a token on the App Manager page.
 
+**Claude did not switch.** Tideline never forces Claude to quit. If Claude asked you something as it was quitting, or did not quit within 15 seconds, nothing changed; answer it and switch again. A notification says what happened.
+
 **Anything else.** Tideline logs what it does:
 
 ```bash
@@ -228,13 +242,13 @@ Everything Tideline does from its menu also has a `tideline://` link, for Shortc
 | `tideline://sync` | Re-reads the manifest |
 | `tideline://manifest` | Opens the manifest editor |
 | `tideline://catalog/<search>` | Opens Add Apps, optionally searching |
-| `tideline://settings/<page>` | Opens a page: `about`, `general`, `routines`, `browsers`, `github`, `apps`, `capture` or `gestures` |
+| `tideline://settings/<page>` | Opens a page: `about`, `general`, `routines`, `browsers`, `github`, `claude`, `apps`, `capture` or `gestures` |
 
 No link installs anything, and a routine only does what it lists.
 
 ## Uninstall
 
-Use **Uninstall…** at the bottom of **General** rather than dragging Tideline to the Trash. It lists what it will remove, then removes the launcher apps it built, its login item and saved token, its settings, caches and permissions, and Tideline itself. Apps Tideline installed, your default browser and the manifest on GitHub stay as they are.
+Use **Uninstall…** at the bottom of **General** rather than dragging Tideline to the Trash. It lists what it will remove, then removes the launcher apps it built, its login item and saved tokens, its settings, caches and permissions, and Tideline itself. If Claude Accounts is keeping the account not in use, switch to it first to keep using it; its files go to the Trash with Tideline's. Apps Tideline installed, your default browser and the manifest on GitHub stay as they are.
 
 ## More
 

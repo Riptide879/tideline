@@ -59,6 +59,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         addRoutinesSection()
         if settings.isEnabled(.browsers) { addBrowserSection() }
         addGitHubSection()
+        if settings.isEnabled(.claude) { addClaudeSection() }
         addGestureSection()
         if settings.isEnabled(.apps) { addAppsSection() }
 
@@ -105,6 +106,21 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             entry.representedObject = account.login
             entry.image = symbol("person.crop.circle")
             entry.state = account.active ? .on : .off
+            menu.addItem(entry)
+        }
+        menu.addItem(.separator())
+    }
+
+    private func addClaudeSection() {
+        let claude = delegate.claude
+        guard claude.active != nil else { return }
+        menu.addItem(NSMenuItem.sectionHeader(title: "Claude Account"))
+        for profile in ClaudeAccountsModule.Profile.allCases {
+            let entry = item(profile.title, #selector(switchClaude(_:)))
+            entry.representedObject = profile.rawValue
+            entry.image = symbol(profile.symbol)
+            entry.state = claude.active == profile ? .on : .off
+            if claude.switching != nil { entry.action = nil }
             menu.addItem(entry)
         }
         menu.addItem(.separator())
@@ -250,6 +266,12 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     @objc private func switchGitHub(_ sender: NSMenuItem) {
         guard let login = sender.representedObject as? String else { return }
         Task { await delegate.git.switchTo(login) }
+    }
+
+    @objc private func switchClaude(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String, let profile = ClaudeAccountsModule.Profile(rawValue: raw),
+              profile != delegate.claude.active else { return }
+        Task { await delegate.claude.switchWithCheck(to: profile) }
     }
 
     @objc private func makeDefault(_ sender: NSMenuItem) {
