@@ -7,11 +7,11 @@ struct AboutPage: View {
     let delegate: AppDelegate
     @EnvironmentObject private var router: SettingsRouter
 
+    /// The version alone. The build number beside it (CFBundleVersion) is
+    /// always 1 for a build from source, so showing it, as "0.1.0 (1)",
+    /// only looked odd.
     static var version: String {
-        let info = Bundle.main.infoDictionary ?? [:]
-        let short = info["CFBundleShortVersionString"] as? String ?? "0"
-        let build = info["CFBundleVersion"] as? String
-        return build.map { "\(short) (\($0))" } ?? short
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
     }
 
     private struct Feature: Identifiable {

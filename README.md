@@ -43,7 +43,7 @@ Each part has its own page in the Tideline window (**Open Tideline…** in the m
 
 ### Quick Switcher and routines
 
-The switches sit above Search or Ask without taking its keyboard, and close with it. Search, ask and Siri work as they always do. A routine is a named set of changes made together. Routines live in your manifest, so Macs that share a manifest share them.
+The switches sit above Search or Ask without taking its keyboard, and close with it. Search, ask and Siri work as they always do. **Columns** on the Routines & Switcher page picks which of Routines, Browser, GitHub and Claude they show; a column whose part is off on General (Default Browser, Claude Accounts) stays hidden, and with none chosen nothing appears above the bar. A routine is a named set of changes made together. Routines live in your manifest, so Macs that share a manifest share them.
 
 <p align="center"><img src="docs/images/routines.png" width="760" alt="The Routines and Switcher page, editing the Start Work routine"></p>
 
@@ -298,7 +298,7 @@ tccutil reset ScreenCapture com.gregg.tideline
 
 **Captures fail, or come out empty, right after granting Screen Recording.** Quit Tideline and open it again.
 
-**No switches above Search or Ask.** They need macOS 27, Accessibility, and **Show the switches above Search or Ask** on the Routines & Switcher page. **⌥Space** shows them on any macOS.
+**No switches above Search or Ask.** They need macOS 27, Accessibility, **Show the switches above Search or Ask** on the Routines & Switcher page, and at least one of its **Columns** ticked (with its part on). **⌥Space** shows them on any macOS.
 
 **A shortcut does nothing.** Another app has it; the menu-bar menu shows "⚠︎ … is taken by another app". Pick another on the Screen Capture or Routines & Switcher page.
 

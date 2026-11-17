@@ -118,6 +118,7 @@ struct RoutinesTab: View {
                 Text("Needs Accessibility permission (Settings > General) to see Search or Ask open.")
                     .font(.caption).foregroundStyle(.orange)
             }
+            SwitchColumnPicker(model: delegate.switcher.model)
             HStack(spacing: 10) {
                 Text("Switches on their own")
                 HotKeyField(combo: $switcherKey) { combo in
@@ -221,6 +222,36 @@ struct RoutinesTab: View {
             } catch {
                 self.error = error.localizedDescription
             }
+        }
+    }
+}
+
+// MARK: - The switches' columns
+
+/// Which columns the switches show. A column whose component is off on
+/// General stays hidden whatever it is set to, and says so.
+private struct SwitchColumnPicker: View {
+    @ObservedObject var model: QuickSwitcherModel
+    @EnvironmentObject private var settings: AppSettings
+
+    var body: some View {
+        HStack(spacing: 14) {
+            Text("Columns")
+            ForEach(SwitchColumn.allCases) { column in
+                let module = QuickSwitcherSettings.module(for: column)
+                let off = module.map { !settings.isEnabled($0) } ?? false
+                Toggle(isOn: Binding(get: { model.chosen.contains(column) }, set: { model.setShows(column, $0) })) {
+                    HStack(spacing: 4) {
+                        Text(column.title)
+                        if off { Text("Off").font(.caption2).foregroundStyle(.secondary) }
+                    }
+                }
+                .toggleStyle(.checkbox)
+                .disabled(off)
+                .help(off ? "\(module?.title ?? column.title) is off. Turn it on on General to show this column."
+                          : "Show or hide the \(column.title) column")
+            }
+            Spacer()
         }
     }
 }
