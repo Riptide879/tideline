@@ -1,6 +1,6 @@
 # The manifest
 
-[`manifest.yaml`](../manifest.yaml) is the list of apps, browsers and routines every Mac should have. Tideline reads it from this repository on GitHub, so a change made on one Mac reaches the other at its next sync. Its header documents every key.
+The manifest is the list of apps, browsers and routines a Mac should have. Each Mac starts with its own, at `~/.config/tideline/manifest.yaml`, made from [the starter](../Resources/starter-manifest.yaml); keep it in a GitHub repository instead and every Mac that reads it shares one list, a change on one reaching the others at their next sync. The header of either file documents every key. [`manifest.yaml`](../manifest.yaml) in this repository is the maintainer's own.
 
 - [Apps](#apps)
 - [Where it is read from](#where-it-is-read-from)
@@ -87,26 +87,26 @@ Hiding only affects what this Mac shows. Hidden rows leave the list, the menu an
 
 ## Where it is read from
 
-By default:
+By default, this Mac's own file:
 
 ```
-https://raw.githubusercontent.com/Riptide879/tideline/main/manifest.yaml
+~/.config/tideline/manifest.yaml
 ```
 
-That is this repository's `main` branch. For a file on GitHub, Tideline reads it through the contents API rather than the raw host, which caches for five minutes and could otherwise hand back the old file just after a change. Until the source can be reached, Tideline uses the copy bundled into the app, which is this file at build time.
+Tideline makes it from the starter manifest bundled into the app the first time it reads it, with the browser icons beside it in `icons/`, and never overwrites it. A Mac that ran Tideline before each Mac had its own keeps the source it had, this repository's `manifest.yaml`.
 
-Change the source on App Manager. It takes any https URL, or a local file (point it at your clone while editing, then switch back).
+Change the source on App Manager (**⋯ → Use a Local File…**, or type an address and **Apply**), or with `./install.sh --manifest <source>`. It takes a file on GitHub (`https://github.com/<owner>/<repo>/blob/<branch>/<path>` or its `raw.githubusercontent.com` address), any other https URL, or a path on this Mac. **⋯ → Use This Mac's Own Manifest** goes back to the default. For a file on GitHub, Tideline reads it through the contents API rather than the raw host, which caches for five minutes and could otherwise hand back the old file just after a change. Until a source has been read once, Tideline uses the starter bundled into the app, which lists no apps.
 
 Tideline re-reads the manifest on launch, every `sync_interval_hours` (default 6), after the Mac wakes, and on **Sync Now**. It sends an ETag, so an unchanged file costs a 304. It caches the last copy that parsed, so an offline launch still knows the list, and a copy that fails to parse never replaces one that worked. A bad entry is skipped and reported; the rest still apply.
 
 ### Private repositories
 
-This repository is private, so reading the manifest needs a GitHub credential. Tideline uses, in order:
+A manifest in a private repository needs a GitHub credential to read. Tideline uses, in order:
 
-1. A token saved with **Add Token…** on App Manager, kept in the Keychain. The narrowest choice is a fine-grained token with read-only **Contents** access to this one repository.
+1. A token saved with **Add Token…** on App Manager, kept in the Keychain. The narrowest choice is a fine-grained token with read-only **Contents** access to that one repository.
 2. Otherwise, the GitHub CLI's login (`gh auth token`). On a Mac where you have run `gh auth login`, nothing else is needed. Turn this off with **Use the gh login** if you would rather it were never read.
 
-`gh` can be signed in to several accounts at once, a work one and a personal one, with only one *active*. Tideline asks `gh` for the account that owns the repository it is reading (`Riptide879` for this manifest), whichever is active, and only falls back to the active account when no signed-in account owns it. It never switches the active account.
+`gh` can be signed in to several accounts at once, a work one and a personal one, with only one *active*. Tideline asks `gh` for the account that owns the repository it is reading, whichever is active, and only falls back to the active account when no signed-in account owns it. It never switches the active account.
 
 A credential is only attached to https requests for `raw.githubusercontent.com` and `api.github.com`: the manifest, icons next to it, and release lookups (where it also lifts the rate limit from 60 to 5,000 an hour). Downloads never carry it, and neither does any other host.
 
@@ -125,9 +125,9 @@ A save made here is a commit your local clone does not have yet, so `git pull` b
 
 ## What installs on its own
 
-A missing app installs without a click only when all of these hold:
+Nothing installs until App Manager is turned on (**General → Components**); a new install has it off. Then a missing app installs without a click only when all of these hold:
 
-- automatic installs are on (**Install missing apps automatically** on App Manager, and `settings.auto_install` in the manifest does not turn them off)
+- automatic installs are on (**Install missing apps automatically** on App Manager, off on a new install, and `settings.auto_install` in the manifest does not turn them off)
 - the entry has `auto_install` on (the default for apps; browsers default off)
 - the entry pins a `team_id`
 - no password is needed. A `.pkg` always waits for **Install**

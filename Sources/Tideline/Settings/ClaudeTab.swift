@@ -5,7 +5,7 @@ import TidelineCore
 /// switching the Claude app and Claude Code between them.
 struct ClaudeTab: View {
     @EnvironmentObject private var claude: ClaudeAccountsModule
-    @State private var choice: ClaudeAccountsModule.Profile = .personal
+    @ViewState private var choice: ClaudeAccountsModule.Profile = .personal
 
     var body: some View {
         Form {

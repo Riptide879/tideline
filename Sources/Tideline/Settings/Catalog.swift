@@ -519,7 +519,7 @@ private struct CatalogRow: View {
 
 private struct AddEntrySheet: View {
     @ObservedObject var model: CatalogModel
-    @State var request: CatalogModel.AddRequest
+    @ViewState var request: CatalogModel.AddRequest
     @Environment(\.dismiss) private var dismiss
 
     init(model: CatalogModel, request: CatalogModel.AddRequest) {

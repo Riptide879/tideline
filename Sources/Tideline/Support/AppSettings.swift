@@ -52,7 +52,9 @@ final class AppSettings: ObservableObject {
         defaults.register(defaults: [
             key(.capture): true,
             key(.browsers): true,
-            key(.apps): true,
+            // Opt-in: it installs software. OptInDefaults keeps it on where
+            // it was on before.
+            key(.apps): false,
         ])
     }
 

@@ -293,8 +293,8 @@ final class ManifestEditorWindowController: NSWindowController, NSWindowDelegate
 
 struct ManifestEditorView: View {
     @ObservedObject var model: ManifestEditorModel
-    @State private var showIssues = false
-    @State private var confirmErrors = false
+    @ViewState private var showIssues = false
+    @ViewState private var confirmErrors = false
 
     var body: some View {
         VStack(spacing: 0) {

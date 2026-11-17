@@ -33,17 +33,17 @@
 | **Default Browser** | Switch from the menu bar, the switcher or a launcher app, with the macOS confirmation answered for you. |
 | **GitHub Accounts** | Move `gh` and `git` between accounts in one click, each committing under its own name and email. |
 | **Claude Accounts** | Move the Claude app and Claude Code between your personal and work accounts in one click, from a fourth column of switches. |
-| **App Manager** | Keeps the apps listed in a file on GitHub installed on every Mac, from GitHub releases, Homebrew or the App Store, checking every download before it is installed. |
+| **App Manager** | Keeps the apps in your manifest installed, on one Mac or on every Mac that shares it, from GitHub releases, Homebrew or the App Store, checking every download before it is installed. Off until you turn it on. |
 | **Screen Capture** | A shortcut, a dragged region, then arrows, boxes, text, numbered steps, emoji stamps, blur and crop before you copy or save. |
 | **Trackpad Edges** | Hold a modifier and slide along the trackpad's edge for volume, display brightness and keyboard backlight. |
 
-Each part has its own page in the Tideline window (**Open Tideline…** in the menu-bar menu). Screen Capture, Trackpad Edges, Default Browser, App Manager and Claude Accounts can each be switched off on **General**, and one that is off registers nothing: no shortcut, no trackpad reader, no timer. Claude Accounts starts off.
+Each part has its own page in the Tideline window (**Open Tideline…** in the menu-bar menu). Screen Capture, Trackpad Edges, Default Browser, App Manager and Claude Accounts can each be switched off on **General**, and one that is off registers nothing: no shortcut, no trackpad reader, no timer. App Manager and Claude Accounts start off.
 
 ## A closer look
 
 ### Quick Switcher and routines
 
-The switches sit above Search or Ask without taking its keyboard, and close with it. Search, ask and Siri work as they always do. A routine is a named set of changes made together, and both Macs share them through the manifest.
+The switches sit above Search or Ask without taking its keyboard, and close with it. Search, ask and Siri work as they always do. A routine is a named set of changes made together. Routines live in your manifest, so Macs that share a manifest share them.
 
 <p align="center"><img src="docs/images/routines.png" width="760" alt="The Routines and Switcher page, editing the Start Work routine"></p>
 
@@ -73,7 +73,7 @@ The first time, say which account Claude is signed in to now. The other starts s
 
 ### App Manager
 
-A YAML manifest in this repository lists the apps every Mac should have. Tideline syncs it, shows what is missing, and installs from GitHub releases, a fixed download or Homebrew, or opens the App Store page for App Store apps. Before anything reaches `/Applications` it checks the bundle ID, the code signature, the signing team and notarization. **Add Apps…** searches the App Store and Homebrew together, so you rarely write YAML by hand. The details are in [docs/manifest.md](docs/manifest.md).
+Your manifest, a YAML file, lists the apps a Mac should have: at first `~/.config/tideline/manifest.yaml` on that Mac, or one file on GitHub that several Macs share. Turned on, App Manager syncs it, shows what is missing, and installs from GitHub releases, a fixed download or Homebrew, or opens the App Store page for App Store apps. Before anything reaches `/Applications` it checks the bundle ID, the code signature, the signing team and notarization. **Add Apps…** searches the App Store and Homebrew together, so you rarely write YAML by hand. The details are in [docs/manifest.md](docs/manifest.md).
 
 <p align="center"><img src="docs/images/apps.png" width="760" alt="The App Manager page listing installed apps from the manifest"></p>
 
@@ -95,55 +95,83 @@ Hold ⌘ and slide one finger along the right edge of the trackpad for volume, o
 
 ## Install
 
-Tideline is built from source on your Mac rather than downloaded. That takes a few minutes, needs no Apple developer account, and leaves nothing for Gatekeeper to quarantine.
+Tideline is built from source on each Mac rather than downloaded. On a Mac that has never had developer tools that takes about 15 minutes, mostly downloads. It needs no Apple developer account and no Xcode, and leaves nothing for Gatekeeper to quarantine.
 
 **You need:**
 
 - macOS 14 or later. The switches above Search or Ask need macOS 27, where ⌘Space opens Search or Ask; on earlier versions ⌥Space shows them on their own.
-- Apple's Command Line Tools or Xcode
-- Optional: the [GitHub CLI](https://cli.github.com) (`gh`), for GitHub Accounts and for reading the manifest from this private repository
+- Your Mac login password, for the build tools and for code signing.
+- Read access to this repository on GitHub. It is private, so ask its owner to add you ([Sharing Tideline](#sharing-tideline)), then accept the invitation from the email GitHub sends.
 
-### 1. Get the build tools
+An administrator account installs Tideline in `/Applications`; a standard account, as on some managed work Macs, gets it in `~/Applications` instead. Every step below is safe to run again.
+
+### 1. Install Apple's Command Line Tools
 
 ```bash
 xcode-select --install
 ```
 
-If Xcode is already installed, skip this. With Xcode, the app icon is built in every appearance (light, dark, clear and tinted); with only the Command Line Tools it uses a ready-made icon.
+Click **Install** in the window that opens and wait for it to finish (5 to 15 minutes). If it says the tools are already installed, or you have Xcode, go on. Xcode is not needed.
 
-### 2. Get the code
+### 2. Install Homebrew and the GitHub CLI
 
-The repository is private, so clone it signed in as an account that can read it, with the GitHub CLI or git:
+[Homebrew](https://brew.sh) installs command-line tools, and App Manager can install apps with it. If `brew --version` already works, skip to the last command.
 
 ```bash
-gh repo clone Riptide879/tideline
+/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+```
+
+It asks for your password and explains each thing it does. Then put `brew` on your PATH, in this window and every new one (on Apple silicon; Intel Macs have it already):
+
+```bash
+echo 'eval "$(/opt/homebrew/bin/brew shellenv)"' >> ~/.zprofile && eval "$(/opt/homebrew/bin/brew shellenv)"
 ```
 
 ```bash
-cd tideline
+brew install gh
 ```
 
-### 3. Set up signing, once per Mac
+### 3. Sign in to GitHub and get the code
 
 ```bash
-make setup
+gh auth login
 ```
 
-macOS ties Accessibility and Screen Recording to an app's code signature. This makes a code-signing certificate that only exists on this Mac (`Tideline Local Signing`, in your login keychain) and has every build use it, so the permissions you grant survive rebuilds and updates. macOS asks for your password once, to trust the certificate for code signing. If it later asks whether `codesign` may use the key, choose **Always Allow**.
-
-If this Mac already has a signing identity from an earlier setup, `make setup` uses it and creates nothing.
-
-### 4. Build and install
+Choose **GitHub.com**, then **HTTPS**, **Yes** to authenticating Git with your GitHub credentials, and **Login with a web browser**. Then clone Tideline wherever you keep code:
 
 ```bash
-make install
+gh repo clone Riptide879/tideline ~/code/tideline
 ```
 
-This builds `Tideline.app`, copies it to `/Applications` and opens it. Tideline lives in the menu bar (the sun on a wave), with no Dock icon. The first time, it opens the Tideline window on **General**.
+```bash
+cd ~/code/tideline
+```
+
+### 4. Run the installer
+
+```bash
+./install.sh
+```
+
+[`install.sh`](install.sh) does the rest:
+
+1. Checks macOS and the build tools, and installs the tools if they are missing.
+2. Sets up code signing, once per Mac. macOS ties Accessibility and Screen Recording to an app's code signature, so this makes a certificate that exists only on this Mac (`Tideline Local Signing`, in your login keychain) and signs every build with it, and the permissions you grant survive updates. It asks for your Mac login password twice: in a dialog, to trust the certificate for code signing, and then in Terminal (`password to unlock …`; nothing shows as you type), so builds can sign without stopping to ask.
+3. Builds Tideline (a minute or two the first time), copies it to Applications and opens it.
+
+Tideline lives in the menu bar (the sun on a wave), with no Dock icon. The first time, it opens the Tideline window on **General**.
+
+| Option | Does |
+| --- | --- |
+| `--manifest <source>` | Reads apps, browsers and routines from a file on GitHub, or a path on this Mac, instead of this Mac's own manifest ([step 7](#7-your-manifest)) |
+| `--app-manager` | Turns App Manager on. Each missing app then waits for you to click **Install** |
+| `--auto-install` | Turns App Manager on and lets it install missing apps by itself |
+
+The installer's two halves are also `make setup` and `make install`.
 
 ### 5. Grant permissions
 
-On **General**, click **Grant…** next to each permission. System Settings opens at the right list; turn **Tideline** on there.
+On **General**, click **Grant…** next to each permission. System Settings opens at the right list; turn **Tideline** on there. No script can do this for you.
 
 | Permission | What uses it | Without it |
 | --- | --- | --- |
@@ -155,22 +183,63 @@ After granting Screen Recording, quit Tideline (**Quit Tideline** in its menu) a
 
 <p align="center"><img src="docs/images/general.png" width="760" alt="The General page with Screen Recording and Accessibility both granted"></p>
 
-### 6. Optional
+### 6. Turn on what you want
+
+A new install has Screen Capture, Trackpad Edges, Default Browser and the Quick Switcher on. **App Manager** and **Claude Accounts** stay off until you turn them on under **General → Components**, since one installs software and the other moves your Claude sign-in.
 
 - **Open at login:** turn on **Open Tideline at login** on General.
-- **GitHub accounts:** run `gh auth login` once for each account, then click **Let git Use gh** on the GitHub Accounts page.
-- **Claude accounts:** turn on **Claude Accounts** on General, say which account Claude is signed in to now, then switch once to sign in to the other.
-- **Your own manifest:** App Manager reads [`manifest.yaml`](manifest.yaml) from this repository, using your `gh` login. To use another file, or a token instead of `gh`, see [docs/manifest.md](docs/manifest.md).
+- **App Manager:** turn it on, and it lists the apps in your manifest with an **Install** button for each one missing. **Install missing apps automatically**, on its page, lets it install them without asking. Use **Add Apps…** there to add apps from the App Store and Homebrew.
+- **GitHub accounts:** run `gh auth login` once more for each other account you use (a work and a personal one, say), then click **Let git Use gh** on the GitHub Accounts page.
+- **Claude accounts:** turn on **Claude Accounts**, say which account Claude is signed in to now, then switch once to sign in to the other.
 - **Shortcuts:** change the capture shortcut on Screen Capture and the switcher's on Routines & Switcher. If one is taken by another app, the menu says so.
 
-### 7. Check it works
+### 7. Your manifest
+
+The browsers in the Default Browser menu, your routines and App Manager's list of apps all live in one YAML file, the manifest. Each Mac starts with its own, at `~/.config/tideline/manifest.yaml`, made from [the starter](Resources/starter-manifest.yaml): the common browsers, and no apps or routines. The Routines & Switcher page and App Manager's **Add Apps…** save to it. Edit it by hand in any editor, then `open tideline://sync` to have Tideline read it again, or edit it in Tideline with `open tideline://manifest`. The format is in [docs/manifest.md](docs/manifest.md).
+
+**One manifest for all your Macs.** Keep it in a private GitHub repository of your own, and point every Mac at it. On the first Mac:
+
+```bash
+cd ~/.config/tideline && git init -b main && git add manifest.yaml icons && git commit -m "My Tideline manifest"
+```
+
+(If git asks who you are, run `git config --global user.name "Your Name"` and `git config --global user.email you@example.com` first.)
+
+```bash
+gh repo create tideline-manifest --private --source ~/.config/tideline --push
+```
+
+Then, on that Mac and on each other one after installing:
+
+```bash
+cd ~/code/tideline && ./install.sh --manifest "https://github.com/$(gh api user --jq .login)/tideline-manifest/blob/main/manifest.yaml"
+```
+
+Tideline reads the file with your `gh` login and saves edits back to it as commits, so every Mac sees them at its next sync.
+
+<details>
+<summary><b>On the maintainer's Macs</b></summary>
+
+<br>
+
+[`manifest.yaml`](manifest.yaml) in this repository is the maintainer's own list. A Mac that should install everything in it:
+
+```bash
+./install.sh --manifest https://github.com/Riptide879/tideline/blob/main/manifest.yaml --auto-install
+```
+
+A Mac that ran Tideline before App Manager became opt-in keeps its settings: App Manager, automatic installs and this manifest stay on.
+
+</details>
+
+### 8. Check it works
 
 - [ ] **General** shows Accessibility and Screen Recording as **Granted**.
 - [ ] **⌘Space** opens Search or Ask with the switches above it (macOS 27). **⌥Space** shows them on their own.
 - [ ] **⌘⇧2** freezes the screen for a region capture; dragging a region opens the editor.
 - [ ] Holding **⌘** and sliding a finger up the right edge of the trackpad raises the volume.
 - [ ] Choosing a browser in the menu makes it the default, with no dialog left waiting.
-- [ ] **App Manager** says **Synced** with no error under the manifest address.
+- [ ] With App Manager on, its page says **Synced** with no error under the manifest source.
 
 <details>
 <summary><b>Coming from SuperApp, Glimpse or EdgeSlide?</b></summary>
@@ -185,19 +254,37 @@ On its first launch, Tideline takes over from the tools it replaced:
 
 </details>
 
+## Sharing Tideline
+
+To let a coworker install Tideline, the repository's owner adds them on GitHub (**Settings → Collaborators → Add people**), or from Terminal with their GitHub login:
+
+```bash
+gh api -X PUT repos/Riptide879/tideline/collaborators/THEIR-LOGIN
+```
+
+They accept the invitation from GitHub's email, then follow [Install](#install) from step 1. Their Tideline starts with its own manifest and App Manager off, so it never lists or installs the owner's apps, and never writes to this repository. Collaborators on a personal repository can push to it, so add only people you would trust with that.
+
 ## Updating
 
 ```bash
-git pull
+make update
 ```
 
-```bash
-make install
-```
-
-The new build is signed with the same identity, so the permissions stay granted.
+This pulls the newest code, builds it and installs it over the old copy. Settings, your manifest and permissions stay: the new build is signed with the same identity. If a build stops to ask for your password so `codesign` can use the key, run `make setup` once more and it will stop asking.
 
 ## Troubleshooting
+
+**`gh repo clone` says "Could not resolve to a Repository".** Your GitHub account cannot read it yet. Accept the invitation (from GitHub's email, or [github.com/notifications](https://github.com/notifications)), and check with `gh auth status` that you are signed in as the invited account.
+
+**`./install.sh: Permission denied`.** The file lost its executable bit, for example in a downloaded zip. Run `bash install.sh` instead.
+
+**Tideline went to `~/Applications`, not `/Applications`.** Your account may not write to `/Applications` (a standard account on a managed Mac). It works the same from there. To choose, run `make install INSTALL_DIR=/Applications` as an administrator.
+
+**`make install` sits at "Signing with …" and does nothing.** macOS is asking for your password so `codesign` can use the signing key, in a dialog that may be behind other windows. Enter it and click **Always Allow**. Or press Ctrl-C, run `make setup` (which sets this up once, in Terminal) and then `make install`.
+
+**`make install` fails with "plugin for module 'SwiftUIMacros' not found".** The checkout predates the fix for building with just the Command Line Tools. Run `git pull` and try again.
+
+**`xcrun: error: invalid active developer path`, or `make` asks to install developer tools.** The Command Line Tools are missing, or were removed by a macOS update. Run `xcode-select --install`, let it finish, then run the command again.
 
 **A permission shows as granted in System Settings, but Tideline says it is not.** The build was signed with a different identity, usually because it was built before `make setup`. Run `make setup` and `make install`. Then, in **System Settings → Privacy & Security**, select Tideline in the Accessibility and Screen Recording lists, remove it with **−**, and click **Grant…** in Tideline again. To clear both grants from Terminal instead:
 
@@ -219,7 +306,9 @@ tccutil reset ScreenCapture com.gregg.tideline
 
 **Trackpad edges do nothing.** Check Accessibility, and that Trackpad Edges is on. Its status is written to `~/Library/Caches/com.gregg.tideline/gestures-status.json`.
 
-**App Manager shows a 404 for the manifest.** GitHub answers a private file fetched without a credential with 404. Sign in with `gh auth login` as an account that can read this repository, or add a token on the App Manager page.
+**App Manager shows a 404 for the manifest.** GitHub answers a private file fetched without a credential with 404. Sign in with `gh auth login` as an account that can read that repository, or add a token on the App Manager page.
+
+**App Manager lists apps you did not add.** Its manifest source is someone else's file. Point it back at this Mac's own with **⋯ → Use This Mac's Own Manifest** on App Manager, or `./install.sh --manifest ~/.config/tideline/manifest.yaml`.
 
 **Claude did not switch.** Tideline never forces Claude to quit. If Claude asked you something as it was quitting, or did not quit within 15 seconds, nothing changed; answer it and switch again. A notification says what happened.
 
@@ -248,7 +337,7 @@ No link installs anything, and a routine only does what it lists.
 
 ## Uninstall
 
-Use **Uninstall…** at the bottom of **General** rather than dragging Tideline to the Trash. It lists what it will remove, then removes the launcher apps it built, its login item and saved tokens, its settings, caches and permissions, and Tideline itself. If Claude Accounts is keeping the account not in use, switch to it first to keep using it; its files go to the Trash with Tideline's. Apps Tideline installed, your default browser and the manifest on GitHub stay as they are.
+Use **Uninstall…** at the bottom of **General** rather than dragging Tideline to the Trash. It lists what it will remove, then removes the launcher apps it built, its login item and saved tokens, its settings, caches and permissions, and Tideline itself. If Claude Accounts is keeping the account not in use, switch to it first to keep using it; its files go to the Trash with Tideline's. Apps Tideline installed, your default browser and your manifest (`~/.config/tideline`, or the file on GitHub) stay as they are.
 
 ## More
 

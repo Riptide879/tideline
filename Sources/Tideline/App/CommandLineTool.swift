@@ -77,7 +77,7 @@ enum CommandLineTool {
         let url: URL
         if let path {
             url = URL(fileURLWithPath: path)
-        } else if let bundled = Bundle.main.url(forResource: "manifest", withExtension: "yaml") {
+        } else if let bundled = ManifestStore.bundledStarter {
             url = bundled
         } else {
             throw CocoaError(.fileNoSuchFile)

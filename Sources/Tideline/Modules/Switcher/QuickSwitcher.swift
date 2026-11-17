@@ -382,12 +382,16 @@ final class QuickSwitcherController: NSObject, NSWindowDelegate {
 
     /// Liquid Glass to match Search or Ask, or a blurred material before macOS 26.
     private static func glass(around content: NSView, cornerRadius: CGFloat) -> NSView {
+        // NSGlassEffectView is in the macOS 26 SDK, which comes with Swift 6.2.
+        // Built with older tools (all a Mac on macOS 14 can run), it is left out.
+        #if compiler(>=6.2)
         if #available(macOS 26, *) {
             let glass = NSGlassEffectView()
             glass.cornerRadius = cornerRadius
             glass.contentView = content
             return glass
         }
+        #endif
         let effect = NSVisualEffectView()
         effect.material = .popover
         effect.state = .active
@@ -547,7 +551,7 @@ private struct SwitchRow<Logo: View>: View {
     var compact = false
     @ViewBuilder let logo: () -> Logo
     let action: () -> Void
-    @State private var hovering = false
+    @ViewState private var hovering = false
 
     var body: some View {
         Button(action: action) {

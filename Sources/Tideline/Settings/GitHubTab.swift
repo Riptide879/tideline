@@ -69,11 +69,11 @@ struct GitHubTab: View {
 private struct AccountRow: View {
     let account: GitAccountsModule.Account
     @EnvironmentObject private var git: GitAccountsModule
-    @State private var name = ""
-    @State private var email = ""
-    @State private var expanded = false
-    @State private var looking = false
-    @State private var saved: GitIdentities.Identity?
+    @ViewState private var name = ""
+    @ViewState private var email = ""
+    @ViewState private var expanded = false
+    @ViewState private var looking = false
+    @ViewState private var saved: GitIdentities.Identity?
 
     var body: some View {
         DisclosureGroup(isExpanded: $expanded) {

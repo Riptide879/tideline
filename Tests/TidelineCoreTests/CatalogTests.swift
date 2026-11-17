@@ -1,7 +1,8 @@
-import XCTest
+import Foundation
+import Testing
 @testable import TidelineCore
 
-final class ManifestWriterTests: XCTestCase {
+struct ManifestWriterTests {
     private var repositoryManifest: String {
         let url = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -9,46 +10,48 @@ final class ManifestWriterTests: XCTestCase {
         return (try? String(contentsOf: url, encoding: .utf8)) ?? ""
     }
 
-    func testAddingAnAppKeepsEverythingElse() throws {
+    @Test func testAddingAnAppKeepsEverythingElse() throws {
         let original = repositoryManifest
         // A name the real manifest will never have, so this keeps working as it grows.
         let draft = EntryDraft(name: "Writer Test App", summary: "VPN tunnels", bundleIDs: ["com.example.writer-test"],
                                sources: [.mas(id: 1000000001)])
         let (text, id) = try ManifestWriter.adding(draft, to: original)
-        XCTAssertEqual(id, "writer-test-app")
+        #expect(id == "writer-test-app")
 
         let result = try Manifest.parse(text)
-        XCTAssertEqual(result.issues, [])
-        let added = try XCTUnwrap(result.manifest.apps.last)
-        XCTAssertEqual(added.name, "Writer Test App")
-        XCTAssertEqual(added.sources, [.mas(id: 1000000001)])
+        #expect(result.issues == [])
+        let added = try #require(result.manifest.apps.last)
+        #expect(added.name == "Writer Test App")
+        #expect(added.sources == [.mas(id: 1000000001)])
         // It goes at the end of apps:, before browsers:.
-        XCTAssertLessThan(try XCTUnwrap(result.entryLines["apps/writer-test-app"]), try XCTUnwrap(result.entryLines["browsers/safari"]))
+        let addedLine = try #require(result.entryLines["apps/writer-test-app"])
+        let safariLine = try #require(result.entryLines["browsers/safari"])
+        #expect(addedLine < safariLine)
 
         // Removing the added lines gives back the original byte for byte:
         // comments and blank lines all survive.
         let removed = try ManifestWriter.removing(entry: "apps/writer-test-app", from: text)
-        XCTAssertEqual(removed, original)
+        #expect(removed == original)
     }
 
-    func testAddingABrowserAndADuplicateName() throws {
+    @Test func testAddingABrowserAndADuplicateName() throws {
         var text = repositoryManifest
         text = try ManifestWriter.adding(EntryDraft(name: "Vivaldi", bundleIDs: ["com.vivaldi.Vivaldi"],
                                                     sources: [.brew(cask: "vivaldi")], isBrowser: true), to: text).text
         let second = try ManifestWriter.adding(EntryDraft(name: "Vivaldi", bundleIDs: ["com.vivaldi.Snapshot"],
                                                           sources: [.brew(cask: "vivaldi@snapshot")], isBrowser: true), to: text)
-        XCTAssertEqual(second.id, "vivaldi-2")
+        #expect(second.id == "vivaldi-2")
         let browsers = try Manifest.parse(second.text).manifest.browsers
-        XCTAssertEqual(browsers.suffix(2).map(\.id), ["vivaldi", "vivaldi-2"])
-        XCTAssertFalse(browsers.last!.app.autoInstall, "browsers stay opt-in")
+        #expect(browsers.suffix(2).map(\.id) == ["vivaldi", "vivaldi-2"])
+        #expect(!(browsers.last!.app.autoInstall), "browsers stay opt-in")
     }
 
-    func testAddingCreatesAMissingSection() throws {
+    @Test func testAddingCreatesAMissingSection() throws {
         let (text, _) = try ManifestWriter.adding(
             EntryDraft(name: "Thaw", bundleIDs: ["com.stonerl.Thaw"], teamID: "456BPWQ6U5",
                        sources: [.github(repo: "thaw-app/Thaw", asset: "Thaw_*.zip", tag: nil), .brew(cask: "thaw")]),
             to: "version: 1\n# just a comment\n")
-        XCTAssertEqual(text, """
+        #expect(text == """
             version: 1
             # just a comment
 
@@ -61,85 +64,85 @@ final class ManifestWriterTests: XCTestCase {
                 brew: thaw
 
             """)
-        XCTAssertEqual(try Manifest.parse(text).manifest.apps.first?.teamID, "456BPWQ6U5")
+        #expect(try Manifest.parse(text).manifest.apps.first?.teamID == "456BPWQ6U5")
     }
 
-    func testAddingToAListLevelWithItsKey() throws {
+    @Test func testAddingToAListLevelWithItsKey() throws {
         let original = "apps:\n- name: A\n  bundle_id: com.example.a\nbrowsers:\n- name: B\n  bundle_id: com.example.b\n"
         let (text, _) = try ManifestWriter.adding(EntryDraft(name: "C", bundleIDs: ["com.example.c"]), to: original)
-        XCTAssertEqual(try Manifest.parse(text).manifest.apps.map(\.name), ["A", "C"])
-        XCTAssertEqual(try Manifest.parse(text).manifest.browsers.map(\.name), ["B"])
+        #expect(try Manifest.parse(text).manifest.apps.map(\.name) == ["A", "C"])
+        #expect(try Manifest.parse(text).manifest.browsers.map(\.name) == ["B"])
     }
 
-    func testRepeatedSourceKindsUseAList() throws {
+    @Test func testRepeatedSourceKindsUseAList() throws {
         let draft = EntryDraft(name: "Two", bundleIDs: ["com.example.two"], sources: [
             .github(repo: "a/b", asset: "*.dmg", tag: nil), .github(repo: "c/d", asset: nil, tag: "v1"),
         ])
         let (text, _) = try ManifestWriter.adding(draft, to: "apps:\n")
-        XCTAssertEqual(try Manifest.parse(text).manifest.apps.first?.sources, draft.sources)
-        XCTAssertTrue(text.contains("sources:\n      - github: a/b"))
+        #expect(try Manifest.parse(text).manifest.apps.first?.sources == draft.sources)
+        #expect(text.contains("sources:\n      - github: a/b"))
     }
 
-    func testRemovingKeepsNeighbouringComments() throws {
+    @Test func testRemovingKeepsNeighbouringComments() throws {
         let original = repositoryManifest
         let text = try ManifestWriter.removing(entry: "apps/ghostty", from: original)
-        XCTAssertFalse(text.contains("ghostty"))
+        #expect(!text.contains("ghostty"))
         // The comment that introduces the next group stays.
-        XCTAssertTrue(text.contains("# Listed for the Apps view, but not installed on their own."))
+        #expect(text.contains("# Listed for the Apps view, but not installed on their own."))
         let withoutDuck = try ManifestWriter.removing(entry: "browsers/duckduckgo", from: original)
-        XCTAssertFalse(withoutDuck.contains("DuckDuckGo"))
-        XCTAssertFalse(withoutDuck.contains("reuses the iOS identifier"), "a comment inside the entry goes with it")
-        XCTAssertFalse(withoutDuck.contains("\n\n\n"))
-        XCTAssertThrowsError(try ManifestWriter.removing(entry: "apps/nope", from: original))
+        #expect(!withoutDuck.contains("DuckDuckGo"))
+        #expect(!withoutDuck.contains("reuses the iOS identifier"), "a comment inside the entry goes with it")
+        #expect(!withoutDuck.contains("\n\n\n"))
+        #expect(throws: (any Error).self) { try ManifestWriter.removing(entry: "apps/nope", from: original) }
     }
 
-    func testSettingAKey() throws {
+    @Test func testSettingAKey() throws {
         let original = repositoryManifest
         let pinned = try ManifestWriter.setting("team_id", to: "43AQ936H96", inEntry: "browsers/firefox", text: original)
-        let firefox = try XCTUnwrap(Manifest.parse(pinned).manifest.browsers.first { $0.id == "firefox" })
-        XCTAssertEqual(firefox.app.teamID, "43AQ936H96")
-        XCTAssertTrue(pinned.contains("    bundle_id: org.mozilla.firefox\n    team_id: 43AQ936H96\n"))
+        let firefox = try #require(try Manifest.parse(pinned).manifest.browsers.first { $0.id == "firefox" })
+        #expect(firefox.app.teamID == "43AQ936H96")
+        #expect(pinned.contains("    bundle_id: org.mozilla.firefox\n    team_id: 43AQ936H96\n"))
 
         let replaced = try ManifestWriter.setting("team_id", to: "ABCDE12345", inEntry: "browsers/chrome", text: original)
-        XCTAssertEqual(try Manifest.parse(replaced).manifest.browsers.first { $0.id == "chrome" }?.app.teamID, "ABCDE12345")
-        XCTAssertEqual(replaced.components(separatedBy: "\n").count, original.components(separatedBy: "\n").count)
+        #expect(try Manifest.parse(replaced).manifest.browsers.first { $0.id == "chrome" }?.app.teamID == "ABCDE12345")
+        #expect(replaced.components(separatedBy: "\n").count == original.components(separatedBy: "\n").count)
     }
 
-    func testHomebrewGoesFirst() throws {
+    @Test func testHomebrewGoesFirst() throws {
         let original = repositoryManifest
         let (text, id) = try ManifestWriter.adding(.homebrew, to: original.replacingOccurrences(of: "  - name: Homebrew\n", with: "  - name: Homebrew Gone\n"), atTop: true)
         let manifest = try Manifest.parse(text).manifest
-        let homebrew = try XCTUnwrap(manifest.apps.first)
-        XCTAssertEqual(homebrew.id, id)
-        XCTAssertTrue(homebrew.providesHomebrew)
-        XCTAssertEqual(homebrew.paths, ["/opt/homebrew/bin/brew", "/usr/local/bin/brew"])
-        XCTAssertEqual(homebrew.teamID, "927JGANW46")
-        XCTAssertEqual(homebrew.sources, [.github(repo: "Homebrew/brew", asset: "Homebrew*.pkg", tag: nil)])
-        XCTAssertFalse(manifest.lacksHomebrew)
+        let homebrew = try #require(manifest.apps.first)
+        #expect(homebrew.id == id)
+        #expect(homebrew.providesHomebrew)
+        #expect(homebrew.paths == ["/opt/homebrew/bin/brew", "/usr/local/bin/brew"])
+        #expect(homebrew.teamID == "927JGANW46")
+        #expect(homebrew.sources == [.github(repo: "Homebrew/brew", asset: "Homebrew*.pkg", tag: nil)])
+        #expect(!manifest.lacksHomebrew)
 
         let withoutIt = try Manifest.parse("apps:\n  - name: X\n    bundle_id: com.x.y\n    brew: x\n").manifest
-        XCTAssertTrue(withoutIt.lacksHomebrew, "a brew source with nothing to install Homebrew")
-        XCTAssertFalse(try Manifest.parse("apps:\n  - name: X\n    bundle_id: com.x.y\n    mas: 123456789\n").manifest.lacksHomebrew)
+        #expect(withoutIt.lacksHomebrew, "a brew source with nothing to install Homebrew")
+        #expect(try !Manifest.parse("apps:\n  - name: X\n    bundle_id: com.x.y\n    mas: 123456789\n").manifest.lacksHomebrew)
     }
 
-    func testAddingAtTopKeepsTheSectionComment() throws {
+    @Test func testAddingAtTopKeepsTheSectionComment() throws {
         let original = "apps:\n  # The essentials\n  - name: A\n    bundle_id: com.example.a\n"
         let (text, _) = try ManifestWriter.adding(EntryDraft(name: "B", bundleIDs: ["com.example.b"]), to: original, atTop: true)
-        XCTAssertEqual(text, "apps:\n  # The essentials\n  - name: B\n    bundle_id: com.example.b\n\n  - name: A\n    bundle_id: com.example.a\n")
+        #expect(text == "apps:\n  # The essentials\n  - name: B\n    bundle_id: com.example.b\n\n  - name: A\n    bundle_id: com.example.a\n")
     }
 
-    func testScalarsReadBackUnchanged() throws {
+    @Test func testScalarsReadBackUnchanged() throws {
         let values = ["Menu bar: hides items", "yes", "1.10", "Perplexity's AI browser", "#tag", "https://x.test/a",
                       "trailing ", "- dash", "quote \" and \\ backslash", "Tab\there", "Ünïcødé", "null", "*star", "a: b # c"]
         for value in values {
             let text = "key: \(ManifestWriter.scalar(value))\n"
-            XCTAssertEqual(try YAML.parse(text)["key"]?.string, value, "for \(value) written as \(ManifestWriter.scalar(value))")
+            #expect(try YAML.parse(text)["key"]?.string == value, "for \(value) written as \(ManifestWriter.scalar(value))")
         }
-        XCTAssertEqual(ManifestWriter.scalar("com.wireguard.macos"), "com.wireguard.macos")
+        #expect(ManifestWriter.scalar("com.wireguard.macos") == "com.wireguard.macos")
     }
 }
 
-final class CatalogTests: XCTestCase {
+struct CatalogTests {
     private let fixture = #"""
     [
       {"token": "thaw", "name": ["Thaw"], "desc": "Menu bar manager", "homepage": "https://github.com/thaw-app/Thaw",
@@ -169,58 +172,54 @@ final class CatalogTests: XCTestCase {
 
     private func casks() throws -> [CaskInfo] { try CaskCatalog.parse(Data(fixture.utf8)) }
 
-    func testParsingDropsDisabledCasks() throws {
-        XCTAssertEqual(try casks().map(\.token), ["thaw", "brave-browser", "rectangle", "noid"])
+    @Test func testParsingDropsDisabledCasks() throws {
+        #expect(try casks().map(\.token) == ["thaw", "brave-browser", "rectangle", "noid"])
     }
 
-    func testBundleIdentifiers() throws {
+    @Test func testBundleIdentifiers() throws {
         let byToken = Dictionary(uniqueKeysWithValues: try casks().map { ($0.token, $0) })
-        XCTAssertEqual(byToken["thaw"]?.bundleIDs.first, "com.stonerl.Thaw", "the helper is dropped in favour of the app")
-        XCTAssertEqual(byToken["brave-browser"]?.bundleIDs, ["com.brave.Browser"])
-        XCTAssertEqual(byToken["rectangle"]?.bundleIDs, ["com.knollsoft.Rectangle"])
-        XCTAssertEqual(byToken["noid"]?.bundleIDs, [])
+        #expect(byToken["thaw"]?.bundleIDs.first == "com.stonerl.Thaw", "the helper is dropped in favour of the app")
+        #expect(byToken["brave-browser"]?.bundleIDs == ["com.brave.Browser"])
+        #expect(byToken["rectangle"]?.bundleIDs == ["com.knollsoft.Rectangle"])
+        #expect(byToken["noid"]?.bundleIDs == [])
     }
 
-    func testGitHubSources() {
-        XCTAssertEqual(CaskCatalog.githubSource(url: "https://github.com/thaw-app/Thaw/releases/download/2.1.0/Thaw_2.1.0.zip", version: "2.1.0"),
-                       GitHubSourceGuess(repo: "thaw-app/Thaw", asset: "Thaw_*.zip"))
-        XCTAssertEqual(CaskCatalog.githubSource(url: "https://github.com/rxhanson/Rectangle/releases/download/v2.0.3/Rectangle2.0.3.dmg", version: "2.0.3"),
-                       GitHubSourceGuess(repo: "rxhanson/Rectangle", asset: "Rectangle*.dmg"))
-        XCTAssertEqual(CaskCatalog.githubSource(url: "https://github.com/o/noid/releases/download/v3.0/NoID-3.0-123.dmg", version: "3.0,123"),
-                       GitHubSourceGuess(repo: "o/noid", asset: "NoID-*-*.dmg"))
-        XCTAssertEqual(CaskCatalog.githubSource(url: "https://github.com/utmapp/UTM/releases/download/v4.7.5/UTM.dmg", version: "4.7.5"),
-                       GitHubSourceGuess(repo: "utmapp/UTM", asset: "UTM.dmg"))
-        XCTAssertNil(CaskCatalog.githubSource(url: "https://dl.google.com/chrome/mac/googlechrome.dmg", version: "1"))
+    @Test func testGitHubSources() {
+        #expect(CaskCatalog.githubSource(url: "https://github.com/thaw-app/Thaw/releases/download/2.1.0/Thaw_2.1.0.zip", version: "2.1.0") == GitHubSourceGuess(repo: "thaw-app/Thaw", asset: "Thaw_*.zip"))
+        #expect(CaskCatalog.githubSource(url: "https://github.com/rxhanson/Rectangle/releases/download/v2.0.3/Rectangle2.0.3.dmg", version: "2.0.3") == GitHubSourceGuess(repo: "rxhanson/Rectangle", asset: "Rectangle*.dmg"))
+        #expect(CaskCatalog.githubSource(url: "https://github.com/o/noid/releases/download/v3.0/NoID-3.0-123.dmg", version: "3.0,123") == GitHubSourceGuess(repo: "o/noid", asset: "NoID-*-*.dmg"))
+        #expect(CaskCatalog.githubSource(url: "https://github.com/utmapp/UTM/releases/download/v4.7.5/UTM.dmg", version: "4.7.5") == GitHubSourceGuess(repo: "utmapp/UTM", asset: "UTM.dmg"))
+        #expect(CaskCatalog.githubSource(url: "https://dl.google.com/chrome/mac/googlechrome.dmg", version: "1") == nil)
     }
 
-    func testSearchRanking() throws {
+    @Test func testSearchRanking() throws {
         let all = try casks()
-        XCTAssertEqual(CaskCatalog.search(all, for: "thaw").first?.token, "thaw")
-        XCTAssertEqual(CaskCatalog.search(all, for: "BRAVE").map(\.token), ["brave-browser"])
-        XCTAssertEqual(CaskCatalog.search(all, for: "snap").map(\.token), ["rectangle"], "matches the description")
-        XCTAssertEqual(CaskCatalog.search(all, for: "  "), [])
+        #expect(CaskCatalog.search(all, for: "thaw").first?.token == "thaw")
+        #expect(CaskCatalog.search(all, for: "BRAVE").map(\.token) == ["brave-browser"])
+        #expect(CaskCatalog.search(all, for: "snap").map(\.token) == ["rectangle"], "matches the description")
+        #expect(CaskCatalog.search(all, for: "  ") == [])
     }
 
-    func testDraftFromCask() throws {
+    @Test func testDraftFromCask() throws {
         let byToken = Dictionary(uniqueKeysWithValues: try casks().map { ($0.token, $0) })
-        let thaw = EntryDraft(cask: try XCTUnwrap(byToken["thaw"]))
-        XCTAssertEqual(thaw.sources, [.github(repo: "thaw-app/Thaw", asset: "Thaw_*.zip", tag: nil), .brew(cask: "thaw")])
-        XCTAssertEqual(thaw.bundleIDs, ["com.stonerl.Thaw"])
-        XCTAssertNil(thaw.teamID)
-        XCTAssertFalse(thaw.isBrowser)
+        let thaw = EntryDraft(cask: try #require(byToken["thaw"]))
+        #expect(thaw.sources == [.github(repo: "thaw-app/Thaw", asset: "Thaw_*.zip", tag: nil), .brew(cask: "thaw")])
+        #expect(thaw.bundleIDs == ["com.stonerl.Thaw"])
+        #expect(thaw.teamID == nil)
+        #expect(!thaw.isBrowser)
 
-        let brave = EntryDraft(cask: try XCTUnwrap(byToken["brave-browser"]), installedBundleID: "com.brave.Browser",
+        let brave = EntryDraft(cask: try #require(byToken["brave-browser"]), installedBundleID: "com.brave.Browser",
                                installedTeamID: "KL8N8XSYF4")
-        XCTAssertTrue(brave.isBrowser)
-        XCTAssertEqual(brave.teamID, "KL8N8XSYF4")
-        XCTAssertEqual(brave.sources, [.brew(cask: "brave-browser")])
+        #expect(brave.isBrowser)
+        #expect(brave.teamID == "KL8N8XSYF4")
+        #expect(brave.sources == [.brew(cask: "brave-browser")])
 
-        let noid = EntryDraft(cask: try XCTUnwrap(byToken["noid"]))
-        XCTAssertEqual(noid.paths, ["/Applications/No ID.app"], "found by path when there is no identifier")
-        XCTAssertNoThrow(try ManifestWriter.adding(noid, to: "apps:\n"))
+        let noid = EntryDraft(cask: try #require(byToken["noid"]))
+        #expect(noid.paths == ["/Applications/No ID.app"], "found by path when there is no identifier")
+        #expect(throws: Never.self) { try ManifestWriter.adding(noid, to: "apps:\n") }
     }
 
-    func testAppStoreResults() throws {
+    @Test func testAppStoreResults() throws {
         let json = #"""
         {"resultCount": 1, "results": [{"trackId": 1363637349, "trackName": "Unread: An RSS Reader",
           "bundleId": "com.goldenhillsoftware.Unread2", "sellerName": "John Brayton", "price": 0.0, "formattedPrice": "Free",
@@ -228,28 +227,27 @@ final class CatalogTests: XCTestCase {
           "trackViewUrl": "https://apps.apple.com/us/app/unread-an-rss-reader/id1363637349?mt=12&uo=4",
           "artworkUrl100": "https://is1-ssl.mzstatic.com/image/thumb/x/100x100bb.png", "genres": ["News", "Productivity"]}]}
         """#
-        let app = try XCTUnwrap(JSONDecoder().decode(AppStoreSearch.Response.self, from: Data(json.utf8)).results.first)
-        XCTAssertTrue(app.isFree)
-        XCTAssertEqual(app.pageURL?.absoluteString, "https://apps.apple.com/us/app/unread-an-rss-reader/id1363637349")
+        let app = try #require(JSONDecoder().decode(AppStoreSearch.Response.self, from: Data(json.utf8)).results.first)
+        #expect(app.isFree)
+        #expect(app.pageURL?.absoluteString == "https://apps.apple.com/us/app/unread-an-rss-reader/id1363637349")
 
         let draft = EntryDraft(appStore: app)
-        XCTAssertEqual(draft.sources, [.mas(id: 1363637349)])
-        XCTAssertEqual(draft.bundleIDs, ["com.goldenhillsoftware.Unread2"])
-        XCTAssertEqual(draft.summary, "Unread is an RSS reader for iPhone, iPad and Mac")
-        XCTAssertFalse(draft.isBrowser)
+        #expect(draft.sources == [.mas(id: 1363637349)])
+        #expect(draft.bundleIDs == ["com.goldenhillsoftware.Unread2"])
+        #expect(draft.summary == "Unread is an RSS reader for iPhone, iPad and Mac")
+        #expect(!draft.isBrowser)
 
         // The name has a colon-space, so it must be quoted to read back.
         let (text, id) = try ManifestWriter.adding(draft, to: "apps:\n")
-        XCTAssertEqual(id, "unread-an-rss-reader")
-        XCTAssertEqual(try Manifest.parse(text).manifest.apps.first?.name, "Unread: An RSS Reader")
+        #expect(id == "unread-an-rss-reader")
+        #expect(try Manifest.parse(text).manifest.apps.first?.name == "Unread: An RSS Reader")
 
         // A passing mention of a browser deep in the description is not a browser.
         let mention = #"{"results": [{"trackId": 1, "trackName": "Reader", "bundleId": "com.example.reader", "description": "Read articles.\nOpen links in your web browser."}]}"#
-        let reader = try XCTUnwrap(JSONDecoder().decode(AppStoreSearch.Response.self, from: Data(mention.utf8)).results.first)
-        XCTAssertFalse(EntryDraft(appStore: reader).isBrowser)
-        XCTAssertEqual(EntryDraft.shortSummary(String(repeating: "word ", count: 30)), String(repeating: "word ", count: 17).trimmingCharacters(in: .whitespaces) + "…")
+        let reader = try #require(JSONDecoder().decode(AppStoreSearch.Response.self, from: Data(mention.utf8)).results.first)
+        #expect(!EntryDraft(appStore: reader).isBrowser)
+        #expect(EntryDraft.shortSummary(String(repeating: "word ", count: 30)) == String(repeating: "word ", count: 17).trimmingCharacters(in: .whitespaces) + "…")
 
-        XCTAssertEqual(AppStoreSearch.searchURL(term: "rss reader", country: "us").absoluteString,
-                       "https://itunes.apple.com/search?term=rss%20reader&entity=macSoftware&country=us&limit=25")
+        #expect(AppStoreSearch.searchURL(term: "rss reader", country: "us").absoluteString == "https://itunes.apple.com/search?term=rss%20reader&entity=macSoftware&country=us&limit=25")
     }
 }

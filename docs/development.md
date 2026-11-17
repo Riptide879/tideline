@@ -12,18 +12,30 @@
 | Command | Does |
 | --- | --- |
 | `make setup` | Once per Mac: a self-signed code-signing identity, named in `Config/Local.mk` |
-| `make install` | Builds `build/Tideline.app`, copies it to `/Applications` and opens it |
+| `./install.sh` | Everything a new Mac needs, in order: build tools, `make setup`, settings from its options, `make install` |
+| `make install` | Builds `build/Tideline.app`, copies it to `/Applications` (`~/Applications` if that is not writable) and opens it |
+| `make update` | `git pull`, then `make install` |
 | `make app` | Builds only |
 | `make run` | Builds and opens the copy in `build/` |
-| `make test` | Unit tests for the YAML reader, manifest validation and editing, routines, the app catalog, the switch strip's layout and swapping Claude accounts |
-| `make icon` | Refreshes `Resources/AppIcon.icns` from the Icon Composer document |
+| `make test` | Unit tests (Swift Testing) for the YAML reader, manifest validation and editing, routines, the app catalog, the switch strip's layout and swapping Claude accounts |
+| `make icon` | Refreshes `Resources/AppIcon.icns` from the Icon Composer document (needs Xcode 26) |
 | `make clean` | Removes the build folders |
 
 SwiftPM compiles; the Makefile wraps the binary into an app bundle and signs it. There are no package dependencies.
 
+### Only the Command Line Tools
+
+Everything but `make icon` has to work on a Mac with just the Command Line Tools, since that is all the README asks people to install. Three things differ from Xcode:
+
+- **SwiftUI macros.** In the macOS 27 SDK, `@State`, `@Entry`, `@Animatable`, `@Previewable` and `#Preview` are macros, and the plugin that expands them ships with Xcode only. Write `@ViewState` (a typealias for the `State` property wrapper, in [`ViewState.swift`](../Sources/Tideline/Support/ViewState.swift)) instead of `@State`, and leave the others out. `make app` checks for them first (`make check-sources`), so a slip shows on a Mac with Xcode too.
+- **Tests.** The Command Line Tools have Swift Testing but not XCTest, so the tests use Swift Testing. `make test` names Swift Testing's macro plugin folder for the compiler, which SwiftPM leaves out when only the tests have changed.
+- **The icon.** `actool` comes with Xcode; without it, or with an Xcode older than 26, the build uses the ready-made `Resources/AppIcon.icns`.
+
+Newer SDK classes need a compiler check as well as `#available`, so the code still builds with the older tools a Mac on macOS 14 can run: `NSGlassEffectView` sits inside `#if compiler(>=6.2)`.
+
 ### Signing
 
-macOS keys the Screen Recording and Accessibility grants to the app's code signature. An ad-hoc signature changes on every build, so the grants would be lost each time. [`tools/setup-signing.sh`](../tools/setup-signing.sh) (`make setup`) creates `Tideline Local Signing`, a self-signed certificate in the login keychain trusted for code signing only, and names it in `Config/Local.mk` (gitignored). It reuses an identity this Mac already has rather than making another. To use one of your own, copy [`Config/Local.mk.example`](../Config/Local.mk.example) to `Config/Local.mk` and name it. Without `Config/Local.mk` the build signs ad hoc and still works.
+macOS keys the Screen Recording and Accessibility grants to the app's code signature. An ad-hoc signature changes on every build, so the grants would be lost each time. [`tools/setup-signing.sh`](../tools/setup-signing.sh) (`make setup`) creates `Tideline Local Signing`, a self-signed certificate in the login keychain trusted for code signing only, and names it in `Config/Local.mk` (gitignored). It reuses an identity this Mac already has rather than making another. It also adds `apple:` to the key's partition list (`security set-key-partition-list`, which asks for the login password in Terminal): `security import` leaves only `apple-tool:` there, and without `apple:` macOS stops each build's `codesign` to ask for the password in a dialog. Running it again checks both and fixes only what is missing. To use one of your own, copy [`Config/Local.mk.example`](../Config/Local.mk.example) to `Config/Local.mk` and name it. Without `Config/Local.mk` the build signs ad hoc and still works.
 
 The designated requirement of a self-signed build pins that certificate (`certificate leaf = H"…"`), which is what lets a grant carry over from one build to the next.
 
@@ -121,7 +133,10 @@ Then copy them from `~/Library/Caches/com.gregg.tideline/` into [`docs/images`](
 ```
 Package.swift                SwiftPM: CMultitouch, TidelineCore, Tideline, tests
 Makefile                     wraps the binary into Tideline.app and signs it
-manifest.yaml, icons/        the app list; bundled as the first-run fallback
+install.sh                   the installer the README walks through
+manifest.yaml                the maintainer's own app list, read from GitHub
+Resources/starter-manifest.yaml, icons/
+                             bundled: what ~/.config/tideline/manifest.yaml starts as
 tools/setup-signing.sh       make setup: the local code-signing identity
 tools/IconGen/               the icon generator
 docs/                        these pages and the README's pictures

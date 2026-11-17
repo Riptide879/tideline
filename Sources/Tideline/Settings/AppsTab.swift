@@ -6,11 +6,11 @@ import UniformTypeIdentifiers
 struct AppsTab: View {
     @EnvironmentObject private var apps: AppsModule
     @EnvironmentObject private var store: ManifestStore
-    @State private var sourceText = AppsSettings.shared.manifestSourceText
-    @State private var autoInstall = AppsSettings.shared.autoInstall
-    @State private var interval = AppsSettings.shared.syncIntervalHours ?? 0
-    @State private var showIssues = false
-    @State private var showHidden = false
+    @ViewState private var sourceText = AppsSettings.shared.manifestSourceText
+    @ViewState private var autoInstall = AppsSettings.shared.autoInstall
+    @ViewState private var interval = AppsSettings.shared.syncIntervalHours ?? 0
+    @ViewState private var showIssues = false
+    @ViewState private var showHidden = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -37,8 +37,8 @@ struct AppsTab: View {
         .overlay(alignment: .top) { DisabledBanner(module: .apps) }
     }
 
-    @State private var addingHomebrew = false
-    @State private var homebrewError: String?
+    @ViewState private var addingHomebrew = false
+    @ViewState private var homebrewError: String?
 
     /// Some entries install with Homebrew, but nothing installs Homebrew:
     /// on a new Mac those entries could never install.
@@ -102,8 +102,8 @@ struct AppsTab: View {
                     .disabled(sourceText == AppsSettings.shared.manifestSourceText)
                 Menu {
                     Button("Use a Local File…", action: chooseFile)
-                    Button("Use the Default GitHub Source") {
-                        sourceText = AppsSettings.defaultSource
+                    Button("Use This Mac's Own Manifest") {
+                        sourceText = PersonalManifest.path
                         applySource()
                     }
                     Divider()
@@ -246,11 +246,11 @@ struct AppsTab: View {
 private struct AppRowView: View {
     let row: AppsModule.Row
     @EnvironmentObject private var apps: AppsModule
-    @State private var hovering = false
-    @State private var confirmRemove = false
-    @State private var pinOffer: CodeSignature.Info?
-    @State private var working = false
-    @State private var actionError: String?
+    @ViewState private var hovering = false
+    @ViewState private var confirmRemove = false
+    @ViewState private var pinOffer: CodeSignature.Info?
+    @ViewState private var working = false
+    @ViewState private var actionError: String?
 
     private var hidden: Bool { apps.isHidden(row) }
     private var entryKey: String { AppsModule.entryKey(row) }
@@ -444,12 +444,12 @@ struct AppStateLabel: View {
 /// save a token for Macs without the GitHub CLI.
 private struct GitHubAccessRow: View {
     @EnvironmentObject private var apps: AppsModule
-    @State private var status = "Checking GitHub access…"
-    @State private var hasSavedToken = GitHubAuth.savedToken() != nil
-    @State private var useCLI = GitHubAuth.useGitHubCLI
-    @State private var editing = false
-    @State private var tokenText = ""
-    @State private var error: String?
+    @ViewState private var status = "Checking GitHub access…"
+    @ViewState private var hasSavedToken = GitHubAuth.savedToken() != nil
+    @ViewState private var useCLI = GitHubAuth.useGitHubCLI
+    @ViewState private var editing = false
+    @ViewState private var tokenText = ""
+    @ViewState private var error: String?
 
     var body: some View {
         HStack(spacing: 10) {

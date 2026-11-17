@@ -5,10 +5,10 @@ final class AppsSettings {
     static let shared = AppsSettings()
     private let defaults = UserDefaults.standard
 
-    /// Where the manifest lives until changed in Settings. The repository does
-    /// not have to exist yet: until it does, Tideline uses the copy bundled
-    /// into the app.
-    static let defaultSource = "https://raw.githubusercontent.com/Riptide879/tideline/main/manifest.yaml"
+    /// Where the manifest lives until changed in Settings: a file of this
+    /// Mac's own, made from the bundled starter the first time it is read.
+    /// A Mac that ran Tideline before this keeps its source (`OptInDefaults`).
+    static let defaultSource = PersonalManifest.path
     static let defaultSyncHours = 6.0
 
     private enum Key {
@@ -20,7 +20,8 @@ final class AppsSettings {
     }
 
     private init() {
-        defaults.register(defaults: [Key.source: Self.defaultSource, Key.autoInstall: true])
+        // Automatic installs are opt-in, like App Manager itself.
+        defaults.register(defaults: [Key.source: Self.defaultSource, Key.autoInstall: false])
     }
 
     var manifestSourceText: String {
@@ -62,7 +63,7 @@ final class AppsSettings {
 ///
 /// Order of preference: a fresh copy from the configured source, the last copy
 /// that parsed (so an offline launch still knows the list), and finally the
-/// manifest bundled into the app, which is what a brand-new Mac starts from.
+/// starter manifest bundled into the app: browsers, and no apps or routines.
 @MainActor
 final class ManifestStore: ObservableObject {
     enum Origin: Equatable {
@@ -74,7 +75,7 @@ final class ManifestStore: ObservableObject {
         var label: String {
             switch self {
             case .none: return "No manifest loaded"
-            case .bundled: return "Using the manifest bundled with Tideline"
+            case .bundled: return "Using the starter manifest bundled with Tideline"
             case let .cache(date): return "Using the cached copy from \(date.formatted(.relative(presentation: .named)))"
             case let .source(date): return "Synced \(date.formatted(.relative(presentation: .named)))"
             }
@@ -101,6 +102,14 @@ final class ManifestStore: ObservableObject {
 
     /// Loads whatever is on disk, without touching the network.
     func loadLocal() {
+        // A file on this Mac is as quick to read as the cache, and never stale.
+        if let source = settings.manifestSource, source.isFileURL {
+            if PersonalManifest.isPersonal(source) { Self.createPersonalManifest() }
+            if let text = try? String(contentsOf: source, encoding: .utf8), apply(text, base: source) {
+                origin = .source(fetched: Date())
+                return
+            }
+        }
         if let metadata = readMetadata(), metadata.source == settings.manifestSource?.absoluteString,
            let text = try? String(contentsOf: Paths.cachedManifest, encoding: .utf8),
            apply(text, base: URL(string: metadata.source) ?? settings.manifestSource) {
@@ -110,8 +119,25 @@ final class ManifestStore: ObservableObject {
         loadBundled()
     }
 
+    /// The starter manifest in the app bundle (its browser icons are in icons/).
+    nonisolated static var bundledStarter: URL? { Bundle.main.url(forResource: "starter-manifest", withExtension: "yaml") }
+
+    /// Makes this Mac's own manifest from the starter, the first time it is
+    /// the source.
+    static func createPersonalManifest() {
+        guard let starter = bundledStarter else { return }
+        do {
+            let icons = Bundle.main.resourceURL?.appendingPathComponent("icons", isDirectory: true)
+            if try PersonalManifest.createIfMissing(at: PersonalManifest.url, starter: starter, icons: icons) {
+                Log.apps.info("Created this Mac's manifest at \(PersonalManifest.url.path, privacy: .public)")
+            }
+        } catch {
+            Log.apps.error("Could not create \(PersonalManifest.url.path, privacy: .public): \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
     private func loadBundled() {
-        guard let url = Bundle.main.url(forResource: "manifest", withExtension: "yaml"),
+        guard let url = Self.bundledStarter,
               let text = try? String(contentsOf: url, encoding: .utf8),
               apply(text, base: url) else {
             origin = .none
@@ -133,6 +159,7 @@ final class ManifestStore: ObservableObject {
 
         do {
             let before = manifest
+            if PersonalManifest.isPersonal(source) { Self.createPersonalManifest() }
             if source.isFileURL {
                 let text = try String(contentsOf: source, encoding: .utf8)
                 guard apply(text, base: source) else { return false }

@@ -5,9 +5,9 @@ import UniformTypeIdentifiers
 struct BrowsersTab: View {
     @EnvironmentObject private var browsers: BrowsersModule
     @EnvironmentObject private var apps: AppsModule
-    @State private var showDiscovered = BrowserSettings.shared.showDiscovered
-    @State private var launcherFolder = BrowserSettings.shared.launcherFolder
-    @State private var building = false
+    @ViewState private var showDiscovered = BrowserSettings.shared.showDiscovered
+    @ViewState private var launcherFolder = BrowserSettings.shared.launcherFolder
+    @ViewState private var building = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -90,7 +90,7 @@ private struct BrowserRow: View {
     let item: BrowserItem
     @EnvironmentObject private var browsers: BrowsersModule
     @EnvironmentObject private var apps: AppsModule
-    @State private var dropTargeted = false
+    @ViewState private var dropTargeted = false
 
     var body: some View {
         let _ = browsers.iconRevision

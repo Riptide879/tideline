@@ -276,8 +276,8 @@ private struct PaneHeader: View {
 struct GeneralTab: View {
     let delegate: AppDelegate
     @EnvironmentObject private var settings: AppSettings
-    @State private var loginError: String?
-    @State private var tick = 0
+    @ViewState private var loginError: String?
+    @ViewState private var tick = 0
     private let timer = Timer.publish(every: 2, on: .main, in: .common).autoconnect()
 
     var body: some View {

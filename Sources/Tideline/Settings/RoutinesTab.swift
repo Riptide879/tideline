@@ -52,14 +52,14 @@ struct RoutinesTab: View {
     @EnvironmentObject private var git: GitAccountsModule
     @EnvironmentObject private var store: ManifestStore
 
-    @State private var drafts: [RoutineDraft] = []
-    @State private var selection: RoutineDraft.ID?
-    @State private var saving = false
-    @State private var error: String?
-    @State private var appleShortcuts: [String] = []
-    @State private var switcherKey = QuickSwitcherSettings.hotKey
-    @State private var aboveSearchBar = QuickSwitcherSettings.aboveSearchBar
-    @State private var addingApps = false
+    @ViewState private var drafts: [RoutineDraft] = []
+    @ViewState private var selection: RoutineDraft.ID?
+    @ViewState private var saving = false
+    @ViewState private var error: String?
+    @ViewState private var appleShortcuts: [String] = []
+    @ViewState private var switcherKey = QuickSwitcherSettings.hotKey
+    @ViewState private var aboveSearchBar = QuickSwitcherSettings.aboveSearchBar
+    @ViewState private var addingApps = false
 
     private var saved: [Routine] { routines.routines }
     private var edited: Bool { drafts.map(\.routine) != saved }
@@ -234,7 +234,7 @@ private struct RoutineEditor: View {
     @EnvironmentObject private var routines: RoutinesModule
     @EnvironmentObject private var browsers: BrowsersModule
     @EnvironmentObject private var git: GitAccountsModule
-    @State private var copied = false
+    @ViewState private var copied = false
 
     var body: some View {
         Form {
@@ -372,10 +372,10 @@ private struct AppPicker: View {
     let existing: Set<String>
     let add: (_ names: [String], _ action: Routine.Action) -> Void
     @Environment(\.dismiss) private var dismiss
-    @State private var query = ""
-    @State private var chosen: [String] = []
-    @State private var action: Routine.Action = .open
-    @State private var typed = ""
+    @ViewState private var query = ""
+    @ViewState private var chosen: [String] = []
+    @ViewState private var action: Routine.Action = .open
+    @ViewState private var typed = ""
 
     private var apps: [AppFinder.InstalledApp] {
         let running = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleURL?.standardizedFileURL))

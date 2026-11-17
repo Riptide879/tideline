@@ -6,12 +6,12 @@ import SwiftUI
 struct CaptureTab: View {
     let delegate: AppDelegate
     @EnvironmentObject private var appSettings: AppSettings
-    @State private var saveFolder = CapturePreferences.shared.saveDirectory
-    @State private var format = CapturePreferences.shared.imageFormat
-    @State private var autoSave = CapturePreferences.shared.autoSaveEveryCapture
-    @State private var copyOnSave = CapturePreferences.shared.copyToClipboardOnSave
-    @State private var magnifier = CapturePreferences.shared.showMagnifier
-    @State private var shortcut = CapturePreferences.shared.captureHotKey
+    @ViewState private var saveFolder = CapturePreferences.shared.saveDirectory
+    @ViewState private var format = CapturePreferences.shared.imageFormat
+    @ViewState private var autoSave = CapturePreferences.shared.autoSaveEveryCapture
+    @ViewState private var copyOnSave = CapturePreferences.shared.copyToClipboardOnSave
+    @ViewState private var magnifier = CapturePreferences.shared.showMagnifier
+    @ViewState private var shortcut = CapturePreferences.shared.captureHotKey
 
     private var prefs: CapturePreferences { .shared }
 
@@ -108,7 +108,7 @@ struct HotKeyField: NSViewRepresentable {
 struct GesturesTab: View {
     let delegate: AppDelegate
     @EnvironmentObject private var appSettings: AppSettings
-    @State private var revision = 0
+    @ViewState private var revision = 0
 
     private var settings: GestureSettings { .shared }
 

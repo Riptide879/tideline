@@ -1,0 +1,127 @@
+# Tideline manifest: the apps, browsers and routines this Mac should have.
+#
+# Tideline made this file from its starter, and reads it from
+# ~/.config/tideline/manifest.yaml (App Manager > Manifest source). Edit it here,
+# or in Tideline: Add Apps… and Edit Manifest… on App Manager, and the
+# Routines & Switcher page, all save to it. To share one list between several
+# Macs, put it in a GitHub repository and point each Mac at it (see the README).
+#
+# Browsers listed under `browsers:` show up in the Default Browser menu.
+# Apps listed under `apps:` are installed only once App Manager is turned on,
+# and then each waits for you to click Install, unless "Install missing apps
+# automatically" is on too.
+#
+# ---------------------------------------------------------------------------
+# Entry keys (apps and browsers)
+#
+#   name                 Display name. Required.
+#   id                   Stable identifier; defaults to the name in lower-case-with-dashes.
+#   bundle_id            How Tideline tells whether the app is installed. One value or a list.
+#   path                 Extra places to look (absolute, or starting with ~/). A tool
+#                        that is not an app, such as Homebrew's brew, is found this way.
+#   team_id              Apple Developer Team ID the app must be signed by.
+#                        Find it with: codesign -dv /Applications/X.app 2>&1 | grep Team
+#                        Required for unattended installs.
+#   description          Shown in the Apps list.
+#   homepage             Linked from the Apps list.
+#   auto_install         Install when missing without asking. Default: true for apps,
+#                        false for browsers.
+#   open_after_install   Launch it once installed (useful for menu-bar apps).
+#   min_version          Report it as outdated below this version.
+#   app                  Which .app to take when an archive holds several.
+#   allow_unnotarized    Accept an app Gatekeeper rejects. Leave this off.
+#
+# Install sources, tried in the order written, until one works:
+#
+#   github: owner/repo   Newest GitHub release. Optional `asset:` glob picks the file,
+#                        e.g. "Thaw_*.zip"; optional `tag:` pins a release.
+#   url: https://...     A fixed download. Optional `sha256:` pins its contents.
+#   brew: cask-name      `brew install --cask`, when Homebrew is installed.
+#   mas: 1451685025      Mac App Store app (the number in its apps.apple.com link).
+#                        Tideline shows "Get in App Store" when it is missing; the
+#                        App Store only installs from its own window. No team_id needed.
+#
+# .dmg, .zip, .tar.gz and .pkg downloads all work. A .pkg needs an administrator
+# password, so it always waits for you to click Install.
+#
+# Browser-only keys:
+#
+#   icon      An .icns, .png or .jpg path relative to this file (put it in icons/),
+#             or an https URL. Used in the menu and for the launcher app. An icon
+#             dropped onto the browser in Settings > Browsers overrides it.
+#   launcher  Build a "Set <name> Default.app" launcher for it. Default: true.
+# ---------------------------------------------------------------------------
+
+version: 1
+
+settings:
+  sync_interval_hours: 6
+
+# Add apps with Add Apps… on the App Manager page, or by hand, for example:
+#
+#   apps:
+#     - name: Rectangle
+#       description: Window snapping with keyboard shortcuts
+#       bundle_id: com.knollsoft.Rectangle
+#       brew: rectangle
+
+browsers:
+  - name: Safari
+    bundle_id: com.apple.Safari
+    icon: icons/safari.icns
+
+  - name: Chrome
+    bundle_id: com.google.Chrome
+    team_id: EQHXZ8M8AV
+    icon: icons/chrome.icns
+    brew: google-chrome
+
+  - name: Firefox
+    bundle_id: org.mozilla.firefox
+    icon: icons/firefox.icns
+    brew: firefox
+
+  - name: Brave
+    bundle_id: com.brave.Browser
+    brew: brave-browser
+
+  - name: Edge
+    bundle_id: com.microsoft.edgemac
+    brew: microsoft-edge
+
+  - name: Opera
+    bundle_id: com.operasoftware.Opera
+    brew: opera
+
+  - name: DuckDuckGo
+    # The App Store build reuses the iOS identifier.
+    bundle_id: [com.duckduckgo.macos.browser, com.duckduckgo.mobile.ios]
+    brew: duckduckgo
+
+  - name: Arc
+    bundle_id: company.thebrowser.Browser
+    brew: arc
+
+  - name: Dia
+    bundle_id: company.thebrowser.dia
+    brew: thebrowsercompany-dia
+
+  - name: ChatGPT Atlas
+    description: OpenAI's AI browser
+    bundle_id: com.openai.atlas
+    brew: chatgpt-atlas
+
+  - name: Zen
+    bundle_id: app.zen-browser.zen
+    brew: zen
+
+# Routines are easiest to make on the Routines & Switcher page, which rewrites
+# this section. By hand, one looks like this:
+#
+#   routines:
+#     - name: Start Work
+#       open: [Slack, Mail]
+#       open_hidden: [Calendar]
+#       browser: chrome
+#       github: your-work-login
+routines: []

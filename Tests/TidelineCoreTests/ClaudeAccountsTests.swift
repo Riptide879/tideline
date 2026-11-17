@@ -1,17 +1,19 @@
-import XCTest
+import Foundation
+import Testing
 @testable import TidelineCore
 
-final class ClaudeDataSwapTests: XCTestCase {
-    private var root: URL!
-    private var swap: ClaudeDataSwap!
+// A class, so each test gets a fresh folder in init and deinit removes it.
+final class ClaudeDataSwapTests {
+    private let root: URL
+    private let swap: ClaudeDataSwap
 
-    override func setUpWithError() throws {
+    init() throws {
         root = FileManager.default.temporaryDirectory.appendingPathComponent("claude-swap-\(UUID().uuidString)")
         swap = ClaudeDataSwap(live: root.appendingPathComponent("Claude"), store: root.appendingPathComponent("Store"))
         try FileManager.default.createDirectory(at: swap.live, withIntermediateDirectories: true)
     }
 
-    override func tearDownWithError() throws {
+    deinit {
         try? FileManager.default.removeItem(at: root)
     }
 
@@ -31,7 +33,7 @@ final class ClaudeDataSwapTests: XCTestCase {
 
     /// The first switch to an account never used: its side starts empty, so
     /// Claude opens to its sign-in page, and the shared parts stay.
-    func testFirstSwitchPutsTheAccountAwayAndKeepsSharedParts() throws {
+    @Test func testFirstSwitchPutsTheAccountAwayAndKeepsSharedParts() throws {
         try write("Cookies", "work session")
         try write("Local Storage/leveldb/000003.log", "work state")
         try write("config.json", "{}")
@@ -40,15 +42,15 @@ final class ClaudeDataSwapTests: XCTestCase {
 
         try swap.swap(from: "work", to: "personal")
 
-        XCTAssertEqual(try liveNames(), ["claude-code", "vm_bundles"])
-        XCTAssertEqual(read("Cookies", in: swap.stored("work")), "work session")
-        XCTAssertEqual(read("Local Storage/leveldb/000003.log", in: swap.stored("work")), "work state")
-        XCTAssertTrue(swap.hasStoredData("work"))
-        XCTAssertFalse(swap.hasStoredData("personal"))
-        XCTAssertFalse(swap.liveHasAccountData)
+        #expect(try liveNames() == ["claude-code", "vm_bundles"])
+        #expect(read("Cookies", in: swap.stored("work")) == "work session")
+        #expect(read("Local Storage/leveldb/000003.log", in: swap.stored("work")) == "work state")
+        #expect(swap.hasStoredData("work"))
+        #expect(!swap.hasStoredData("personal"))
+        #expect(!swap.liveHasAccountData)
     }
 
-    func testSwitchingBackRestoresEachAccountsOwnFiles() throws {
+    @Test func testSwitchingBackRestoresEachAccountsOwnFiles() throws {
         try write("Cookies", "work session")
         try write("vm_bundles/image", "image")
         try swap.swap(from: "work", to: "personal")
@@ -57,34 +59,34 @@ final class ClaudeDataSwapTests: XCTestCase {
 
         try swap.swap(from: "personal", to: "work")
 
-        XCTAssertEqual(read("Cookies"), "work session")
-        XCTAssertNil(read("window-state.json"))
-        XCTAssertEqual(read("vm_bundles/image"), "image")
-        XCTAssertEqual(read("Cookies", in: swap.stored("personal")), "personal session")
-        XCTAssertEqual(read("window-state.json", in: swap.stored("personal")), "personal window")
-        XCTAssertFalse(swap.hasStoredData("work"), "work's files are live again, not left behind")
+        #expect(read("Cookies") == "work session")
+        #expect(read("window-state.json") == nil)
+        #expect(read("vm_bundles/image") == "image")
+        #expect(read("Cookies", in: swap.stored("personal")) == "personal session")
+        #expect(read("window-state.json", in: swap.stored("personal")) == "personal window")
+        #expect(!swap.hasStoredData("work"), "work's files are live again, not left behind")
 
         try swap.swap(from: "work", to: "personal")
-        XCTAssertEqual(read("Cookies"), "personal session")
-        XCTAssertEqual(read("Cookies", in: swap.stored("work")), "work session")
+        #expect(read("Cookies") == "personal session")
+        #expect(read("Cookies", in: swap.stored("work")) == "work session")
     }
 
     /// Files already put away for the account going out are kept, not mixed
     /// with its live ones.
-    func testLeftoverFilesAreKeptBesideTheAccount() throws {
+    @Test func testLeftoverFilesAreKeptBesideTheAccount() throws {
         try write("Cookies", "live")
         try write("Cookies", "left over", in: swap.stored("work"))
 
         try swap.swap(from: "work", to: "personal", date: Date(timeIntervalSince1970: 0))
 
-        XCTAssertEqual(read("Cookies", in: swap.stored("work")), "live")
+        #expect(read("Cookies", in: swap.stored("work")) == "live")
         let leftover = swap.store.appendingPathComponent("work/App left over 1970-01-01T00-00-00Z")
-        XCTAssertEqual(read("Cookies", in: leftover), "left over")
+        #expect(read("Cookies", in: leftover) == "left over")
     }
 
     /// A shared part found among an account's put-away files stays there
     /// rather than replacing the live one.
-    func testSharedPartsAreNeverBroughtIn() throws {
+    @Test func testSharedPartsAreNeverBroughtIn() throws {
         try write("vm_bundles/image", "live image")
         try write("Cookies", "work")
         try write("vm_bundles/image", "old image", in: swap.stored("personal"))
@@ -92,13 +94,13 @@ final class ClaudeDataSwapTests: XCTestCase {
 
         try swap.swap(from: "work", to: "personal")
 
-        XCTAssertEqual(read("vm_bundles/image"), "live image")
-        XCTAssertEqual(read("Cookies"), "personal")
-        XCTAssertEqual(read("vm_bundles/image", in: swap.stored("personal")), "old image")
+        #expect(read("vm_bundles/image") == "live image")
+        #expect(read("Cookies") == "personal")
+        #expect(read("vm_bundles/image", in: swap.stored("personal")) == "old image")
     }
 
     /// When a move fails, everything already moved goes back.
-    func testAFailedSwitchLeavesEverythingWhereItWas() throws {
+    @Test func testAFailedSwitchLeavesEverythingWhereItWas() throws {
         try write("Cookies", "work")
         try write("config.json", "{}")
         try write("Cookies", "personal", in: swap.stored("personal"))
@@ -107,22 +109,22 @@ final class ClaudeDataSwapTests: XCTestCase {
         try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: incoming.path)
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: incoming.path) }
 
-        XCTAssertThrowsError(try swap.swap(from: "work", to: "personal"))
+        #expect(throws: (any Error).self) { try swap.swap(from: "work", to: "personal") }
 
-        XCTAssertEqual(try liveNames(), ["Cookies", "config.json"])
-        XCTAssertEqual(read("Cookies"), "work")
-        XCTAssertEqual(read("Cookies", in: incoming), "personal")
+        #expect(try liveNames() == ["Cookies", "config.json"])
+        #expect(read("Cookies") == "work")
+        #expect(read("Cookies", in: incoming) == "personal")
     }
 
-    func testExchangingNamesSwapsThePutAwayFiles() throws {
+    @Test func testExchangingNamesSwapsThePutAwayFiles() throws {
         try write("Cookies", "really work", in: swap.stored("personal"))
         try swap.exchangeNames("personal", "work")
-        XCTAssertEqual(read("Cookies", in: swap.stored("work")), "really work")
-        XCTAssertFalse(swap.hasStoredData("personal"))
+        #expect(read("Cookies", in: swap.stored("work")) == "really work")
+        #expect(!swap.hasStoredData("personal"))
     }
 }
 
-final class ClaudeCodeConfigTests: XCTestCase {
+struct ClaudeCodeConfigTests {
     private let config = Data("""
     {
       "numStartups": 12,
@@ -134,35 +136,36 @@ final class ClaudeCodeConfigTests: XCTestCase {
     }
     """.utf8)
 
-    func testReadsTheAccountAndSummarisesIt() throws {
-        let account = try XCTUnwrap(ClaudeCodeConfig.account(in: config))
-        let summary = try XCTUnwrap(ClaudeCodeConfig.summary(of: account))
-        XCTAssertEqual(summary.email, "me@work.example")
-        XCTAssertEqual(summary.organization, "Work Inc")
-        XCTAssertTrue(summary.looksLikeWork)
+    @Test func testReadsTheAccountAndSummarisesIt() throws {
+        let account = try #require(try ClaudeCodeConfig.account(in: config))
+        let summary = try #require(ClaudeCodeConfig.summary(of: account))
+        #expect(summary.email == "me@work.example")
+        #expect(summary.organization == "Work Inc")
+        #expect(summary.looksLikeWork)
     }
 
-    func testReplacingTheAccountKeepsEverythingElse() throws {
+    @Test func testReplacingTheAccountKeepsEverythingElse() throws {
         let personal = Data(#"{"emailAddress":"me@home.example","organizationType":"claude_pro"}"#.utf8)
         let updated = try ClaudeCodeConfig.replacingAccount(in: config, with: personal)
-        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: updated) as? [String: Any])
-        XCTAssertEqual((object["oauthAccount"] as? [String: Any])?["emailAddress"] as? String, "me@home.example")
-        XCTAssertEqual(object["numStartups"] as? Int, 12)
-        XCTAssertEqual(object["userID"] as? String, "abc")
-        XCTAssertEqual(object["flag"] as? Bool, true)
-        XCTAssertEqual(object["ratio"] as? Double, 0.25)
-        XCTAssertNotNil((object["projects"] as? [String: Any])?["/Users/me/Code"])
-        XCTAssertFalse(ClaudeCodeConfig.summary(of: try XCTUnwrap(ClaudeCodeConfig.account(in: updated)))!.looksLikeWork)
+        let object = try #require(try JSONSerialization.jsonObject(with: updated) as? [String: Any])
+        #expect((object["oauthAccount"] as? [String: Any])?["emailAddress"] as? String == "me@home.example")
+        #expect(object["numStartups"] as? Int == 12)
+        #expect(object["userID"] as? String == "abc")
+        #expect(object["flag"] as? Bool == true)
+        #expect(object["ratio"] as? Double == 0.25)
+        #expect((object["projects"] as? [String: Any])?["/Users/me/Code"] != nil)
+        let account = try #require(try ClaudeCodeConfig.account(in: updated))
+        #expect(!ClaudeCodeConfig.summary(of: account)!.looksLikeWork)
     }
 
-    func testNoAccountSignsClaudeCodeOut() throws {
+    @Test func testNoAccountSignsClaudeCodeOut() throws {
         let updated = try ClaudeCodeConfig.replacingAccount(in: config, with: nil)
-        XCTAssertNil(try ClaudeCodeConfig.account(in: updated))
-        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: updated) as? [String: Any])
-        XCTAssertEqual(object.count, 5)
+        #expect(try ClaudeCodeConfig.account(in: updated) == nil)
+        let object = try #require(try JSONSerialization.jsonObject(with: updated) as? [String: Any])
+        #expect(object.count == 5)
     }
 
-    func testRefusesAFileThatIsNotAnObject() {
-        XCTAssertThrowsError(try ClaudeCodeConfig.replacingAccount(in: Data("[1, 2]".utf8), with: nil))
+    @Test func testRefusesAFileThatIsNotAnObject() {
+        #expect(throws: (any Error).self) { try ClaudeCodeConfig.replacingAccount(in: Data("[1, 2]".utf8), with: nil) }
     }
 }
