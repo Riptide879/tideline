@@ -339,20 +339,6 @@ struct GeneralTab: View {
                 }
             }
 
-            let standalone = { _ = tick; return LegacyImport.runningStandaloneApps }()
-            if !standalone.isEmpty {
-                Section("Standalone apps") {
-                    HStack {
-                        Text("\(standalone.compactMap(\.localizedName).joined(separator: " and ")) still running alongside Tideline.")
-                        Spacer()
-                        Button("Quit Them") {
-                            standalone.forEach { $0.terminate() }
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { delegate.applyModules() }
-                        }
-                    }
-                }
-            }
-
             Section("Uninstall") {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {

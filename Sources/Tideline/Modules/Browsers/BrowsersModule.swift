@@ -310,7 +310,7 @@ final class BrowsersModule: ObservableObject {
     }
 
     /// Launchers being built right now. A rebuild asked for while one is
-    /// under way (an icon refresh landing during the move from SuperApp, say)
+    /// under way (an icon refresh landing during a build, say)
     /// is skipped rather than racing it to the same file.
     private var buildingLaunchers: Set<String> = []
 

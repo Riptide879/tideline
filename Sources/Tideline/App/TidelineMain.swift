@@ -8,9 +8,6 @@ enum TidelineMain {
     @MainActor
     static func main() {
         if CommandLineTool.runIfRequested() { return }
-        // Before anything reads a setting: on a Mac that ran SuperApp, its
-        // settings and files become Tideline's.
-        SuperAppMigration.migrateData()
 
         let app = NSApplication.shared
         let delegate = AppDelegate()

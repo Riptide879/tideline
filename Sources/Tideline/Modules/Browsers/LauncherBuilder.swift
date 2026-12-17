@@ -25,10 +25,20 @@ enum LauncherBuilder {
     }
 
     static let bundlePrefix = "com.tideline.app.launcher."
-    /// Identifiers of the applets the old build script made. Those are replaced.
-    static let legacyPrefix = "com.gregg.set-"
-    /// Launchers made while Tideline was called SuperApp.
-    static let superAppPrefix = "com.gregg.superapp.launcher."
+
+    /// Launcher apps whose bundle identifier starts with `prefix`, in the
+    /// given folders plus both Applications folders.
+    static func launchers(withPrefix prefix: String, folders: [URL]) -> [URL] {
+        var seen = Set<String>()
+        var result: [URL] = []
+        for folder in folders + AppLocator.applicationFolders where seen.insert(folder.standardizedFileURL.path).inserted {
+            let items = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+            for item in items where item.pathExtension == "app" {
+                if AppLocator.bundleIdentifier(of: item)?.hasPrefix(prefix) == true { result.append(item) }
+            }
+        }
+        return result
+    }
 
     static func launcherName(for browserName: String) -> String {
         "Set \(safeName(browserName)) Default.app"
@@ -44,8 +54,8 @@ enum LauncherBuilder {
         return FileManager.default.fileExists(atPath: url.path) ? url : nil
     }
 
-    /// Writes the launcher into `folder`, replacing an earlier Tideline or
-    /// build-script launcher of the same name but nothing else.
+    /// Writes the launcher into `folder`, replacing an earlier Tideline launcher
+    /// of the same name but nothing else.
     @discardableResult
     static func build(browserName: String, bundleID: String, icon: URL?, in folder: URL) async throws -> URL {
         guard !bundleID.isEmpty, bundleID.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || ".-".contains($0)) }) else {
@@ -54,7 +64,7 @@ enum LauncherBuilder {
         let destination = folder.appendingPathComponent(launcherName(for: browserName))
         if FileManager.default.fileExists(atPath: destination.path) {
             let existingID = AppLocator.bundleIdentifier(of: destination)
-            guard let existingID, [bundlePrefix, superAppPrefix, legacyPrefix].contains(where: existingID.hasPrefix) else {
+            guard let existingID, existingID.hasPrefix(bundlePrefix) else {
                 throw LauncherError.occupied(destination, existingID)
             }
         }

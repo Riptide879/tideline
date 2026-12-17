@@ -21,9 +21,8 @@ clear when to move on.
 
 **Done.** The app, bundle identifier (`com.tideline.app`), link scheme
 (`tideline://`), files, Keychain item, launchers, icon, GitHub repository
-(`Riptide879/tideline`) and project folder all carry the new name. A Mac that
-ran SuperApp moves over on first launch. Privacy permissions are granted again,
-since macOS ties them to the bundle identifier.
+(`Riptide879/tideline`) and project folder all carry the new name. Privacy permissions
+belong to the bundle identifier.
 
 ## 2. GitHub accounts and git
 

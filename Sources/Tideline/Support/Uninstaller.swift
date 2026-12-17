@@ -18,8 +18,7 @@ enum Uninstaller {
     }
 
     static func launchers(in launcherFolder: URL) -> [URL] {
-        SuperAppMigration.launchers(withPrefix: LauncherBuilder.bundlePrefix, folders: [launcherFolder])
-            + SuperAppMigration.launchers(withPrefix: LauncherBuilder.superAppPrefix, folders: [launcherFolder])
+        LauncherBuilder.launchers(withPrefix: LauncherBuilder.bundlePrefix, folders: [launcherFolder])
     }
 
     /// What uninstalling will remove on this Mac, in plain words.

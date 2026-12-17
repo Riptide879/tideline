@@ -172,19 +172,6 @@ After granting Screen Recording, quit Tideline (**Quit Tideline** in its menu) a
 - [ ] Choosing a browser in the menu makes it the default, with no dialog left waiting.
 - [ ] **App Manager** says **Synced** with no error under the manifest address.
 
-<details>
-<summary><b>Coming from SuperApp, Glimpse or EdgeSlide?</b></summary>
-
-<br>
-
-On its first launch, Tideline takes over from the tools it replaced:
-
-- **SuperApp**: Tideline copies its settings, Application Support folder and saved GitHub token, rebuilds its "Set X Default" launchers, then quits SuperApp and moves it to the Trash. Permissions belong to each app, so grant them again for Tideline. If SuperApp opened at login, turn **Open Tideline at login** on.
-- **Glimpse and EdgeSlide**: Tideline copies their settings, including a custom capture shortcut, and offers to quit both. Left running, they would hold the capture shortcut and double every trackpad step. Remove them from **System Settings → General → Login Items**.
-- **The old browser applets**: **Build All Launchers** on Default Browser replaces them. It overwrites only launchers it made itself, or ones the old script made.
-
-</details>
-
 ## Updating
 
 ```bash

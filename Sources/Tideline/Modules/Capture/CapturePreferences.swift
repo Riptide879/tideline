@@ -12,8 +12,7 @@ final class CapturePreferences {
     static let shared = CapturePreferences()
 
     /// Prefixed so the capture keys cannot collide with other modules in the
-    /// shared Tideline defaults domain. `LegacyImport` maps Glimpse's
-    /// unprefixed keys onto these.
+    /// shared Tideline defaults domain.
     enum Key {
         static let hotKey = "capture.hotKey"
         static let saveDirectory = "capture.saveDirectory"

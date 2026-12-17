@@ -49,25 +49,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ProcessInfo.processInfo.disableAutomaticTermination("Tideline is a background agent")
         ProcessInfo.processInfo.disableSuddenTermination()
 
-        LegacyImport.importSettingsIfNeeded()
         statusMenu = StatusMenu(delegate: self)
         wireModules()
         switcherShortcutChanged()
         Task { await git.refresh() }
 
-        // Glimpse and EdgeSlide would fight the capture hotkey and the trackpad
-        // reader, so settle that before either module starts.
-        let quitting = LegacyImport.offerToQuitStandaloneApps()
         Task {
-            if quitting { await waitForStandaloneAppsToQuit() }
-            await SuperAppMigration.quitSuperApp()
             applyModules()
             switcher.applySettings()
             modulesReady = true
             pendingLinks.forEach(handleLink)
             pendingLinks = []
-            let moved = await SuperAppMigration.retireSuperApp(browsers: browsers)
-            if !moved.isEmpty { announceRename(moved) }
             if !UserDefaults.standard.bool(forKey: Self.onboardedKey) {
                 UserDefaults.standard.set(true, forKey: Self.onboardedKey)
                 showSettings(tab: .general)
@@ -154,25 +146,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             report.runModal()
         }
         NSApp.terminate(nil)
-    }
-
-    /// Once, on the first launch after SuperApp became Tideline.
-    private func announceRename(_ notes: [String]) {
-        let alert = NSAlert()
-        alert.messageText = "SuperApp is now Tideline"
-        alert.informativeText = (notes + [
-            "",
-            "macOS ties privacy permissions to an app's identity, so grant Screen Recording and Accessibility to Tideline in the window that opens next.",
-        ]).joined(separator: "\n")
-        alert.addButton(withTitle: "Continue")
-        NSApp.activate(ignoringOtherApps: true)
-        alert.runModal()
-    }
-
-    private func waitForStandaloneAppsToQuit() async {
-        for _ in 0..<20 where !LegacyImport.runningStandaloneApps.isEmpty {
-            try? await Task.sleep(nanoseconds: 150_000_000)
-        }
     }
 
     private func terminateIfAlreadyRunning() -> Bool {

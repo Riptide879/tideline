@@ -95,8 +95,7 @@ struct ModifierCombo: Equatable {
 final class GestureSettings {
     static let shared = GestureSettings()
     /// Keys are prefixed with `gestures.` because every module shares the
-    /// Tideline defaults domain. `LegacyImport` maps EdgeSlide's unprefixed
-    /// keys onto these on first launch.
+    /// Tideline defaults domain.
     private let defaults = UserDefaults.standard
 
     private init() {
@@ -142,12 +141,6 @@ final class GestureSettings {
         static let probeOSBuild = "gestures.probeOSBuild"
         static let middleClick = "gestures.middleClick"
 
-        /// Every key, for carrying EdgeSlide's settings over.
-        static let all = [
-            enabled, primaryModifier, secondaryModifier, secondaryEnabled, swapSides, edgeWidth,
-            ticksPerSwipe, fineControl, bottomOnly, ignoreWhileTyping, freezeCursor, haptics,
-            invertDirection, backendMode, keyboardAutoDisabled, probeResults, probeOSBuild, middleClick,
-        ]
     }
 
     var enabled: Bool {
