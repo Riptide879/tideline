@@ -207,7 +207,8 @@ browsers:
 routines:
   # Edited in Tideline (Settings > Routines), which rewrites this section.
   - name: Start Work
-    open: [1Password, Claude]
+    quit: [1Password]
+    open: [Claude]
     open_hidden: [Mail, Notion, Notion Calendar, Slack, WhatsApp, Zoom, Google Chrome]
     github: work-account
   - name: Stop Work
