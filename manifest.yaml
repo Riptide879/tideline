@@ -207,9 +207,9 @@ browsers:
 routines:
   # Edited in Tideline (Settings > Routines), which rewrites this section.
   - name: Start Work
-    quit: [1Password]
-    open_hidden: [Claude, Mail, Notion, Notion Calendar, Slack, WhatsApp, Zoom, Google Chrome]
-    github: work-account
+    open_hidden: [Claude, Notion, Notion Calendar, Slack, WhatsApp, Zoom, Google Chrome, Elgato Camera Hub, Elgato Control Center, Elgato Wave Link, Microsoft Outlook]
+    browser: com.google.Chrome
+    github: greggd-asec
   - name: Stop Work
     quit: [Mail, Notion, Notion Calendar, Slack, WhatsApp, Zoom, Google Chrome, 1Password, Claude]
     github: Riptide879
