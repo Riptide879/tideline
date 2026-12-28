@@ -211,6 +211,8 @@ routines:
     browser: com.google.Chrome
     github: greggd-asec
   - name: Stop Work
-    quit: [Mail, Notion, Notion Calendar, Slack, WhatsApp, Zoom, Google Chrome, 1Password, Claude]
+    quit: [Notion, Notion Calendar, Slack, WhatsApp, Zoom, Google Chrome, 1Password, Claude, Microsoft Outlook, Google Drive]
+    open_hidden: [Safari, Spotify, Unread]
+    browser: com.apple.Safari
     github: Riptide879
   - name: Open Apps
